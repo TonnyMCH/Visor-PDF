@@ -1,247 +1,159 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Editor PDF Móvil</title>
-
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mi editor de documentos</title>
 <!-- Ícono -->
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="apple-touch-icon" href="icon.png">
-<meta name="theme-color" content="#0b63d6">
-
 <style>
-/* ===== MÁRGENES PDF ===== */
-@page{
-  size: letter portrait;
-  margin-top: 2.5cm;
-  margin-bottom: 2.5cm;
-  margin-left: 2cm;
-  margin-right: 2cm;
-}
-
-/* ===== BASE ===== */
-body{
-  margin:0;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  background:#f3f4f6;
-  padding:10px;
-}
-
-h2{
-  margin:8px 0 12px;
-  font-size:18px;
-}
-
-/* ===== LAYOUT ===== */
-.app{
-  max-width:1100px;
-  margin:auto;
-  display:grid;
-  grid-template-columns:1fr 520px;
-  gap:14px;
-}
-
-/* ===== PANEL ===== */
-.panel{
-  background:#fff;
-  border-radius:12px;
-  padding:12px;
-  overflow:auto;
-}
-
-/* ===== EDITOR ===== */
-#source{
-  border:1px solid #ccc;
-  min-height:260px;
-  padding:12px;
-  font-family:'Times New Roman', Times, serif;
-  font-size:12pt;
-  outline:none;
-}
-
-/* ===== CONTROLES ===== */
-.controls{
-  display:flex;
-  flex-wrap:wrap;
-  gap:8px;
-  margin-top:10px;
-}
-
-button{
-  flex:1 1 30%;
-  padding:12px;
-  font-size:15px;
-  border-radius:10px;
-  border:1px solid #bbb;
-  background:#fff;
-  cursor:pointer;
-}
-
-button.primary{
-  background:#0b63d6;
-  color:#fff;
-  border-color:#0b63d6;
-}
-
-/* ===== PREVIEW PDF ===== */
-#previewWrap {
-  width: 21.59cm;
-  background: #fff;
-  box-sizing: border-box;
-}
-
-#preview {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0 2cm;
-
-  font-family: "Times New Roman", Times, serif;
-  font-size: 12pt;
-  line-height: 1.5;
-
-  overflow-wrap: break-word;
-  word-wrap: break-word;
-  white-space: normal;
-}
-
-#preview p {
-  margin: 0 0 8pt;
-  line-height: 1.5;
-
-  overflow-wrap: break-word;
-  word-wrap: break-word;
-
-  page-break-inside: auto;
-  break-inside: auto;
-}
-
-#preview div,
-#preview span {
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
-#preview img {
-  max-width: 100%;
-  height: auto;
-}
-/* ===== MODO MÓVIL ===== */
-@media (max-width:768px){
-
-  .app{
-    grid-template-columns:1fr;
+  :root { --blue:#185abd; --line:#d7dce2; --bg:#eef1f5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial, sans-serif; color:#242424; background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:12px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .brand { font-size:19px; font-weight:700; color:#174ea6; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  button, select, input { font:inherit; }
+  button { border:1px solid #c9ced6; background:#fff; border-radius:5px; padding:8px 11px; cursor:pointer; }
+  button:hover { background:#f1f5fb; }
+  button.primary { color:white; background:var(--blue); border-color:var(--blue); }
+  button.primary:hover { background:#124a9c; }
+  .toolbar { background:#fff; border-bottom:1px solid var(--line); padding:9px 14px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; position:sticky; top:0; z-index:5; }
+  .toolbar select, .toolbar input { height:34px; border:1px solid #c9ced6; border-radius:5px; padding:4px 7px; background:white; }
+  .toolbar input[type=color] { width:39px; padding:2px; }
+  .divider { height:27px; border-left:1px solid #d8dce2; margin:0 4px; }
+  main { padding:28px 12px 60px; }
+  .hint { max-width:820px; margin:0 auto 14px; color:#596273; font-size:13px; }
+  .page-wrap { width:min(816px, 100%); margin:auto; }
+  #editor { width:100%; min-height:1056px; padding:96px 90px; background:white; box-shadow:0 2px 14px #00000018; outline:none; font-family:"Arial",sans-serif; font-size:12pt; line-height:1.5; overflow-wrap:anywhere; }
+  #editor:empty:before { content:"Empieza a escribir aquí..."; color:#a0a6af; pointer-events:none; }
+  #editor p { margin:0 0 10px; }
+  #editor table { border-collapse:collapse; width:100%; }
+  #editor td, #editor th { border:1px solid #777; padding:6px; min-width:40px; }
+  footer { text-align:center; padding:15px; color:#707987; font-size:12px; }
+  @media(max-width:600px) { #editor { padding:40px 25px; min-height:800px; } header { align-items:flex-start; } }
+  @page { size:A4; margin:0; }
+  @media print {
+    body { background:white; }
+    header, .toolbar, .hint, footer { display:none !important; }
+    main { padding:0; }
+    .page-wrap { width:auto; margin:0; }
+    #editor { box-shadow:none; width:auto; min-height:0; padding:2.54cm; font-size:12pt; }
   }
-
-  h2{
-    text-align:center;
-  }
-
-  #previewWrap{
-    width:100%;
-  }
-
-  button{
-    flex:1 1 48%;
-    font-size:16px;
-  }
-}
-
-/* ===== IMPRESIÓN ===== */
-@media print{
-  body{background:none}
-  .app{display:block}
-  .panel:first-child{display:none}
-}
 </style>
 </head>
-
 <body>
-
-<h2>Editor → PDF (Optimizado para móvil)</h2>
-
-<div class="app">
-
-  <!-- EDITOR -->
-  <div class="panel">
-    <div id="source" contenteditable="true">
-
-    </div>
-
-    <div class="controls">
-      <button onclick="cmd('bold')"><b>Negrita</b></button>
-      <button onclick="cmd('italic')"><i>Cursiva</i></button>
-      <button onclick="cmd('underline')"><u>Subrayar</u></button>
-      <button class="primary" onclick="applyFormatting()">Aplicar</button>
-      <button onclick="printPreview()">Imprimir</button>
-      <button onclick="downloadPdf()">PDF</button>
-    </div>
+<header>
+  <div class="brand">✎ Mi editor de documentos</div>
+  <div class="actions">
+    <button onclick="newDocument()">Nuevo</button>
+    <button onclick="saveHTML()">Guardar HTML</button>
+    <button class="primary" onclick="exportDOCX()">Descargar DOCX</button>
+    <button class="primary" onclick="exportPDF()">Descargar PDF</button>
   </div>
+</header>
 
-  <!-- PREVIEW -->
-  <div class="panel">
-    <div id="previewWrap">
-      <div id="preview"></div>
-    </div>
+<nav class="toolbar" aria-label="Herramientas de edición">
+  <button title="Deshacer" onclick="cmd('undo')">↶</button>
+  <button title="Rehacer" onclick="cmd('redo')">↷</button>
+  <span class="divider"></span>
+  <select aria-label="Fuente" onchange="cmd('fontName',this.value)">
+    <option value="Arial">Arial</option><option value="Calibri">Calibri</option>
+    <option value="Times New Roman">Times New Roman</option><option value="Georgia">Georgia</option>
+    <option value="Verdana">Verdana</option><option value="Courier New">Courier New</option>
+  </select>
+  <select aria-label="Tamaño de letra" onchange="setFontSize(this.value)">
+    <option value="3">12 pt</option><option value="1">8 pt</option><option value="2">10 pt</option>
+    <option value="4">14 pt</option><option value="5">18 pt</option><option value="6">24 pt</option><option value="7">36 pt</option>
+  </select>
+  <span class="divider"></span>
+  <button onclick="cmd('bold')" title="Negrita"><b>B</b></button>
+  <button onclick="cmd('italic')" title="Cursiva"><i>I</i></button>
+  <button onclick="cmd('underline')" title="Subrayado"><u>U</u></button>
+  <button onclick="cmd('strikeThrough')" title="Tachado"><s>S</s></button>
+  <label title="Color de texto"><input type="color" value="#000000" onchange="cmd('foreColor',this.value)" aria-label="Color de texto"></label>
+  <span class="divider"></span>
+  <button onclick="cmd('justifyLeft')" title="Alinear a la izquierda">☰←</button>
+  <button onclick="cmd('justifyCenter')" title="Centrar">≡</button>
+  <button onclick="cmd('justifyRight')" title="Alinear a la derecha">→☰</button>
+  <button onclick="cmd('justifyFull')" title="Justificar">☷</button>
+  <span class="divider"></span>
+  <button onclick="cmd('insertUnorderedList')" title="Viñetas">• Lista</button>
+  <button onclick="cmd('insertOrderedList')" title="Numeración">1. Lista</button>
+  <select aria-label="Estilo de párrafo" onchange="cmd('formatBlock',this.value)">
+    <option value="P">Párrafo</option><option value="H1">Título 1</option>
+    <option value="H2">Título 2</option><option value="H3">Título 3</option>
+    <option value="BLOCKQUOTE">Cita</option>
+  </select>
+  <button onclick="insertTable()">Insertar tabla</button>
+  <button onclick="insertLink()">Enlace</button>
+  <button onclick="cmd('removeFormat')">Quitar formato</button>
+</nav>
+
+<main>
+  <div class="hint">Escribe en la hoja. Selecciona un texto para aplicarle formato. Para PDF, se abrirá la ventana de impresión: elige «Guardar como PDF».</div>
+  <div class="page-wrap">
+    <div id="editor" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true"></div>
   </div>
-
-</div>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.9.3/html2pdf.bundle.min.js"></script>
+</main>
+<footer>Tu texto se edita en este navegador. Descarga una copia para conservar tus cambios.</footer>
 
 <script>
-const source = document.getElementById('source');
-const preview = document.getElementById('preview');
-const previewWrap = document.getElementById('previewWrap');
-
-function cmd(command) {
-  source.focus();
-  document.execCommand(command, false, null);
+const editor = document.getElementById('editor');
+function cmd(command, value=null) {
+  editor.focus();
+  document.execCommand(command, false, value);
 }
-
-function applyFormatting() {
-  preview.innerHTML = source.innerHTML;
+function setFontSize(size) { editor.focus(); document.execCommand('fontSize', false, size); }
+function insertTable() {
+  const rows = Math.max(1, Math.min(20, parseInt(prompt('¿Cuántas filas?', '3')) || 3));
+  const cols = Math.max(1, Math.min(10, parseInt(prompt('¿Cuántas columnas?', '3')) || 3));
+  let table = '<table><tbody>';
+  for(let r=0;r<rows;r++){ table+='<tr>'; for(let c=0;c<cols;c++) table+='<td><p><br></p></td>'; table+='</tr>'; }
+  table+='</tbody></table><p><br></p>';
+  editor.focus(); document.execCommand('insertHTML', false, table);
 }
-
-function printPreview() {
-  applyFormatting();
+function insertLink() {
+  const url = prompt('Escribe la dirección del enlace (https://...)');
+  if(url) cmd('createLink', url);
+}
+function newDocument() {
+  if(editor.innerText.trim() && !confirm('¿Crear un documento nuevo? Se borrará el texto actual si no lo has guardado.')) return;
+  editor.innerHTML = '';
+  editor.focus();
+}
+function saveHTML() {
+  const full = '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Mi documento</title><style>body{font-family:Arial,sans-serif;max-width:800px;margin:50px auto;padding:20px;line-height:1.5}table{border-collapse:collapse;width:100%}td,th{border:1px solid #777;padding:6px}</style></head><body>'+editor.innerHTML+'</body></html>';
+  download(new Blob([full], {type:'text/html;charset=utf-8'}), 'mi-documento.html');
+}
+function download(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 1500);
+}
+function exportPDF() {
+  editor.focus();
   window.print();
 }
-
-async function downloadPdf() {
-  applyFormatting();
-
-  const options = {
-    margin: [2.5, 0, 2.5, 0],
-    filename: 'documento.pdf',
-
-    image: {
-      type: 'jpeg',
-      quality: 0.98
-    },
-
-    html2canvas: {
-      scale: 2,
-      useCORS: true,
-      scrollX: 0,
-      scrollY: 0
-    },
-
-    jsPDF: {
-      unit: 'cm',
-      format: 'letter',
-      orientation: 'portrait'
-    },
-
-    pagebreak: {
-      mode: ['css', 'legacy']
+async function exportDOCX() {
+  const button = document.querySelector('button[onclick="exportDOCX()"]');
+  const old = button.textContent; button.textContent='Preparando...'; button.disabled=true;
+  try {
+    if(!window.htmlDocx) {
+      await loadScript('https://unpkg.com/html-docx-js@0.3.1/dist/html-docx.js');
     }
-  };
-
-  await html2pdf()
-    .set(options)
-    .from(preview)
-    .save();
+    const content = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>body{font-family:Arial,sans-serif;font-size:12pt;line-height:1.5}p{margin:0 0 8pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #777;padding:6px}</style></head><body>'+editor.innerHTML+'</body></html>';
+    const blob = window.htmlDocx.asBlob(content, {orientation:'portrait', margins:{top:1440,right:1440,bottom:1440,left:1440}});
+    download(blob, 'mi-documento.docx');
+  } catch(e) {
+    alert('No se pudo generar el DOCX. Comprueba tu conexión a Internet e inténtalo de nuevo. También puedes guardar como PDF desde el botón correspondiente.');
+  } finally { button.textContent=old; button.disabled=false; }
+}
+function loadScript(src) {
+  return new Promise((resolve,reject)=>{
+    const s=document.createElement('script'); s.src=src; s.onload=resolve; s.onerror=reject; document.head.appendChild(s);
+  });
 }
 </script>
 </body>
