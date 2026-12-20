@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SyncDraw - Pizarra Colaborativa en Tiempo Real</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- PeerJS (WebRTC P2P en tiempo real) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior: none;
+        }
+        /* Evita que el navegador haga scroll o zoom al dibujar con el dedo */
+        #draw-canvas {
+            touch-action: none;
+            cursor: crosshair;
+        }
+        #draw-canvas.cursor-disabled {
+            cursor: not-allowed;
+        }
+        @keyframes livePulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(0.9); }
+        }
+        .animate-live-pulse {
+            animation: livePulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        /* Estilo sutil para el input range */
+        input[type="range"] {
+            accent-color: #6366f1;
+        }
+    </style>
+</head>
+<body class="h-[100dvh] bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-300 flex flex-col overflow-hidden">
+
+    <!-- Contenedor de notificaciones Toast (sin alert/confirm) -->
+    <div id="toast-container" class="fixed top-16 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+    <!-- Barra Superior (Header) -->
+    <header class="w-full shrink-0 border-b border-slate-200 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md z-30">
+        <div class="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <!-- Marca y Estado -->
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-fuchsia-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25">
+                    <i data-lucide="pen-tool" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-base leading-tight tracking-tight">SyncDraw</h1>
+                    <div class="flex items-center gap-1.5 text-[11px] font-medium">
+                        <span id="status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                        <span id="status-text" class="text-slate-600 dark:text-slate-400">Desconectado</span>
+                        <button
+                            id="retry-btn"
+                            type="button"
+                            class="hidden ml-1 px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 dark:bg-rose-900/50 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 text-[10px] font-semibold transition-colors cursor-pointer"
+                        >
+                            Reintentar
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Controles de Sala, Conectar/Desconectar y Tema -->
+            <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <form id="room-form" class="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 border border-slate-200 dark:border-slate-700">
+                    <label for="room-input" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pl-2 pr-1">Sala:</label>
+                    <input
+                        type="text"
+                        id="room-input"
+                        value="1234"
+                        maxlength="6"
+                        placeholder="1234"
+                        class="w-16 bg-transparent text-xs sm:text-sm font-mono font-bold uppercase text-center outline-none text-indigo-600 dark:text-indigo-400"
+                        aria-label="Código de sala"
+                    >
+                    <button
+                        id="connect-toggle-btn"
+                        type="submit"
+                        class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                        Conectar
+                    </button>
+                </form>
+
+                <!-- Copiar código -->
+                <button
+                    id="copy-room-btn"
+                    type="button"
+                    class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                    title="Copiar código de sala"
+                >
+                    <i data-lucide="copy" class="w-4 h-4"></i>
+                </button>
+
+                <!-- Tema Claro / Oscuro -->
+                <button
+                    id="theme-toggle"
+                    type="button"
+                    class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                    title="Cambiar tema claro/oscuro"
+                >
+                    <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+                    <i data-lucide="moon" class="w-4 h-4 block dark:hidden text-indigo-600"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Barra de Rol y Herramientas -->
+    <section class="w-full shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 z-20">
+        <div class="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+            
+            <!-- Selector de Rol -->
+            <div class="flex items-center gap-1.5 overflow-x-auto">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 hidden sm:inline mr-1">Rol:</span>
+                <button type="button" data-mode="drawer" class="mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                    <span>Dibujante</span>
+                </button>
+                <button type="button" data-mode="viewer" class="mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0">
+                    <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
+                    <span>Pantalla</span>
+                </button>
+                <button type="button" data-mode="both" class="mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0">
+                    <i data-lucide="arrow-left-right" class="w-3.5 h-3.5"></i>
+                    <span>Ambos</span>
+                </button>
+            </div>
+
+            <!-- Herramientas de dibujo -->
+            <div id="toolbar" class="flex items-center gap-2 flex-wrap">
+                <!-- Lápiz / Borrador -->
+                <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <button id="tool-pen" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-indigo-600 text-white cursor-pointer transition-colors" title="Lápiz">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Lápiz</span>
+                    </button>
+                    <button id="tool-eraser" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors" title="Borrador">
+                        <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Borrador</span>
+                    </button>
+                </div>
+
+                <!-- Paleta rápida + selector libre -->
+                <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <button type="button" data-color="#111827" class="color-swatch w-5 h-5 rounded-full bg-gray-900 border-2 border-white dark:border-slate-600 cursor-pointer" title="Negro"></button>
+                    <button type="button" data-color="#ef4444" class="color-swatch w-5 h-5 rounded-full bg-red-500 border-2 border-transparent cursor-pointer" title="Rojo"></button>
+                    <button type="button" data-color="#3b82f6" class="color-swatch w-5 h-5 rounded-full bg-blue-500 border-2 border-transparent cursor-pointer" title="Azul"></button>
+                    <button type="button" data-color="#10b981" class="color-swatch w-5 h-5 rounded-full bg-emerald-500 border-2 border-transparent cursor-pointer" title="Verde"></button>
+                    <button type="button" data-color="#f59e0b" class="color-swatch w-5 h-5 rounded-full bg-amber-500 border-2 border-transparent cursor-pointer" title="Amarillo"></button>
+                    <button type="button" data-color="#8b5cf6" class="color-swatch w-5 h-5 rounded-full bg-violet-500 border-2 border-transparent cursor-pointer" title="Violeta"></button>
+                    <label class="relative flex items-center cursor-pointer ml-0.5" title="Color personalizado">
+                        <input id="color-picker" type="color" value="#111827" class="w-6 h-6 rounded-full cursor-pointer border-0 p-0 bg-transparent">
+                    </label>
+                </div>
+
+                <!-- Grosor -->
+                <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Grosor:</span>
+                    <input id="size-slider" type="range" min="1" max="24" value="4" class="w-16 sm:w-20 cursor-pointer">
+                    <span id="size-value" class="text-[11px] font-mono font-bold w-4 text-center">4</span>
+                </div>
+
+                <!-- Acciones: Deshacer, Limpiar, Descargar PNG -->
+                <div class="flex items-center gap-1">
+                    <button id="undo-btn" type="button" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer transition-colors" title="Deshacer último trazo">
+                        <i data-lucide="undo-2" class="w-4 h-4"></i>
+                    </button>
+                    <button id="clear-btn" type="button" class="p-2 rounded-xl bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:hover:bg-rose-900/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 cursor-pointer transition-colors" title="Limpiar pizarra">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                    <button id="download-btn" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors" title="Guardar como PNG">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">PNG</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Área del Lienzo (Canvas) -->
+    <main class="flex-1 w-full p-2 sm:p-4 flex items-center justify-center overflow-hidden">
+        <div id="canvas-wrapper" class="relative w-full h-full max-w-7xl rounded-2xl border-2 border-slate-200 dark:border-slate-800 bg-white shadow-xl overflow-hidden flex items-center justify-center">
+            <canvas id="draw-canvas" class="w-full h-full block"></canvas>
+
+            <!-- Etiqueta de solo lectura en modo Pantalla -->
+            <div id="viewer-badge" class="hidden absolute top-3 left-3 px-3 py-1 rounded-full bg-slate-900/75 text-white text-xs font-semibold backdrop-blur-sm flex items-center gap-1.5 pointer-events-none">
+                <i data-lucide="eye" class="w-3.5 h-3.5 text-emerald-400"></i>
+                <span>Modo Pantalla (solo lectura)</span>
+            </div>
+
+            <!-- Insignia de sala en esquina -->
+            <div id="room-badge" class="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-900/10 text-slate-600 text-[11px] font-mono font-bold pointer-events-none">
+                SALA: 1234
+            </div>
+        </div>
+    </main>
+
+    <!-- Lógica de Pizarra + PeerJS (WebRTC P2P) -->
+    <script>
+        // ------------------------------------------------------------------
+        // 1. Estado Global
+        // ------------------------------------------------------------------
+        let currentRoom = '1234';
+        let currentMode = 'both'; // 'drawer' | 'viewer' | 'both'
+        let peer = null;
+        let hostConnection = null;
+        let clientConnections = [];
+        let isHost = false;
+        let isConnected = false;
+        let localChannel = null;
+        let usingLocalFallback = false;
+
+        // Estado de herramientas de dibujo
+        let currentTool = 'pen'; // 'pen' | 'eraser'
+        let currentColor = '#111827';
+        let currentSize = 4;
+
+        // Historial de trazos (coordenadas normalizadas de 0 a 1)
+        // Cada trazo: { id, color, size, tool, points: [{x, y}, ...] }
+        let strokes = [];
+        let activeStroke = null;
+        let isDrawing = false;
+
+        // ------------------------------------------------------------------
+        // 2. Referencias al DOM
+        // ------------------------------------------------------------------
+        const canvas = document.getElementById('draw-canvas');
+        const ctx = canvas.getContext('2d');
+        const canvasWrapper = document.getElementById('canvas-wrapper');
+        const viewerBadge = document.getElementById('viewer-badge');
+        const roomBadge = document.getElementById('room-badge');
+
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const retryBtn = document.getElementById('retry-btn');
+        const roomForm = document.getElementById('room-form');
+        const roomInput = document.getElementById('room-input');
+        const connectToggleBtn = document.getElementById('connect-toggle-btn');
+        const copyRoomBtn = document.getElementById('copy-room-btn');
+        const themeToggle = document.getElementById('theme-toggle');
+
+        const modeBtns = document.querySelectorAll('.mode-btn');
+        const toolbar = document.getElementById('toolbar');
+        const toolPenBtn = document.getElementById('tool-pen');
+        const toolEraserBtn = document.getElementById('tool-eraser');
+        const colorSwatches = document.querySelectorAll('.color-swatch');
+        const colorPicker = document.getElementById('color-picker');
+        const sizeSlider = document.getElementById('size-slider');
+        const sizeValue = document.getElementById('size-value');
+        const undoBtn = document.getElementById('undo-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const downloadBtn = document.getElementById('download-btn');
+
+        // ------------------------------------------------------------------
+        // 3. Utilidades UI (Toast, Estado, Tema, Copiar)
+        // ------------------------------------------------------------------
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-900 text-white dark:bg-white dark:text-slate-900',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white'
+            };
+            toast.className = `${colors[type] || colors.info} px-3.5 py-2 rounded-xl shadow-lg text-xs font-semibold transition-all duration-300 opacity-0 translate-y-2 pointer-events-auto`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => toast.classList.remove('opacity-0', 'translate-y-2'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        function setConnectionStatus(status, text) {
+            statusText.textContent = text;
+            statusDot.className = 'w-2 h-2 rounded-full';
+            if (status === 'connected') {
+                isConnected = true;
+                statusDot.classList.add('bg-emerald-500', 'animate-live-pulse');
+                retryBtn.classList.add('hidden');
+                connectToggleBtn.textContent = 'Desconectar';
+                connectToggleBtn.classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+                connectToggleBtn.classList.add('bg-rose-600', 'hover:bg-rose-700');
+            } else if (status === 'connecting') {
+                isConnected = false;
+                statusDot.classList.add('bg-amber-500', 'animate-pulse');
+                retryBtn.classList.add('hidden');
+                connectToggleBtn.textContent = 'Conectando...';
+            } else if (status === 'error') {
+                isConnected = false;
+                statusDot.classList.add('bg-rose-500');
+                retryBtn.classList.remove('hidden');
+                connectToggleBtn.textContent = 'Conectar';
+                connectToggleBtn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
+                connectToggleBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-700');
+            } else {
+                isConnected = false;
+                statusDot.classList.add('bg-slate-400');
+                retryBtn.classList.add('hidden');
+                connectToggleBtn.textContent = 'Conectar';
+                connectToggleBtn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
+                connectToggleBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-700');
+            }
+        }
+
+        function updateModeUI(mode) {
+            currentMode = mode;
+            modeBtns.forEach(btn => {
+                const isActive = btn.dataset.mode === mode;
+                if (isActive) {
+                    btn.className = 'mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 bg-indigo-600 text-white shadow-sm';
+                } else {
+                    btn.className = 'mode-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800';
+                }
+            });
+
+            if (mode === 'viewer') {
+                canvas.classList.add('cursor-disabled');
+                viewerBadge.classList.remove('hidden');
+                toolbar.classList.add('opacity-40', 'pointer-events-none');
+            } else {
+                canvas.classList.remove('cursor-disabled');
+                viewerBadge.classList.add('hidden');
+                toolbar.classList.remove('opacity-40', 'pointer-events-none');
+            }
+        }
+
+        themeToggle.addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+        });
+
+        copyRoomBtn.addEventListener('click', () => {
+            const temp = document.createElement('input');
+            temp.value = currentRoom;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            showToast(`Código "${currentRoom}" copiado`, 'success');
+        });
+
+        // ------------------------------------------------------------------
+        // 4. Herramientas de Dibujo
+        // ------------------------------------------------------------------
+        function setTool(tool) {
+            currentTool = tool;
+            if (tool === 'pen') {
+                toolPenBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-indigo-600 text-white cursor-pointer transition-colors';
+                toolEraserBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors';
+            } else {
+                toolEraserBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-indigo-600 text-white cursor-pointer transition-colors';
+                toolPenBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors';
+            }
+        }
+
+        toolPenBtn.addEventListener('click', () => setTool('pen'));
+        toolEraserBtn.addEventListener('click', () => setTool('eraser'));
+
+        colorSwatches.forEach(swatch => {
+            swatch.addEventListener('click', () => {
+                currentColor = swatch.dataset.color;
+                colorPicker.value = currentColor;
+                setTool('pen');
+                colorSwatches.forEach(s => s.classList.replace('border-indigo-500', 'border-transparent'));
+                swatch.classList.remove('border-transparent');
+                swatch.classList.add('border-indigo-500');
+            });
+        });
+
+        colorPicker.addEventListener('input', (e) => {
+            currentColor = e.target.value;
+            setTool('pen');
+        });
+
+        sizeSlider.addEventListener('input', (e) => {
+            currentSize = Number(e.target.value);
+            sizeValue.textContent = currentSize;
+        });
+
+        // ------------------------------------------------------------------
+        // 5. Canvas Responsive y Coordenadas Normalizadas (0 a 1)
+        // ------------------------------------------------------------------
+        function resizeCanvas() {
+            const rect = canvasWrapper.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+            canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            redrawAll();
+        }
+
+        function getNormalizedPoint(e) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: (e.clientX - rect.left) / rect.width,
+                y: (e.clientY - rect.top) / rect.height
+            };
+        }
+
+        function drawSegment(p1, p2, color, size, tool) {
+            const w = canvas.getBoundingClientRect().width;
+            const h = canvas.getBoundingClientRect().height;
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = tool === 'eraser' ? size * 2.5 : size;
+            ctx.strokeStyle = tool === 'eraser' ? '#ffffff' : color;
+            ctx.beginPath();
+            ctx.moveTo(p1.x * w, p1.y * h);
+            ctx.lineTo(p2.x * w, p2.y * h);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function redrawAll() {
+            const rect = canvas.getBoundingClientRect();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, rect.width, rect.height);
+            for (const stroke of strokes) {
+                const pts = stroke.points;
+                if (!pts || pts.length === 0) continue;
+                if (pts.length === 1) {
+                    drawSegment(pts[0], pts[0], stroke.color, stroke.size, stroke.tool);
+                } else {
+                    for (let i = 1; i < pts.length; i++) {
+                        drawSegment(pts[i - 1], pts[i], stroke.color, stroke.size, stroke.tool);
+                    }
+                }
+            }
+        }
+
+        // Eventos Pointer (mouse + táctil en un solo API fluido)
+        canvas.addEventListener('pointerdown', (e) => {
+            if (currentMode === 'viewer') return;
+            isDrawing = true;
+            canvas.setPointerCapture(e.pointerId);
+            const pt = getNormalizedPoint(e);
+            activeStroke = {
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                color: currentColor,
+                size: currentSize,
+                tool: currentTool,
+                points: [pt]
+            };
+            strokes.push(activeStroke);
+            drawSegment(pt, pt, activeStroke.color, activeStroke.size, activeStroke.tool);
+
+            sendPacketToAll({
+                type: 'STROKE_START',
+                stroke: {
+                    id: activeStroke.id,
+                    color: activeStroke.color,
+                    size: activeStroke.size,
+                    tool: activeStroke.tool,
+                    point: pt
+                }
+            });
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+            if (!isDrawing || !activeStroke) return;
+            const pt = getNormalizedPoint(e);
+            const prevPt = activeStroke.points[activeStroke.points.length - 1];
+            activeStroke.points.push(pt);
+            drawSegment(prevPt, pt, activeStroke.color, activeStroke.size, activeStroke.tool);
+
+            sendPacketToAll({
+                type: 'STROKE_POINT',
+                id: activeStroke.id,
+                point: pt
+            });
+        });
+
+        function stopDrawing() {
+            if (!isDrawing) return;
+            isDrawing = false;
+            activeStroke = null;
+        }
+
+        canvas.addEventListener('pointerup', stopDrawing);
+        canvas.addEventListener('pointercancel', stopDrawing);
+
+        // Deshacer último trazo
+        undoBtn.addEventListener('click', () => {
+            if (currentMode === 'viewer' || strokes.length === 0) return;
+            strokes.pop();
+            redrawAll();
+            sendPacketToAll({ type: 'UNDO' });
+        });
+
+        // Limpiar pizarra
+        clearBtn.addEventListener('click', () => {
+            if (currentMode === 'viewer') return;
+            strokes = [];
+            redrawAll();
+            sendPacketToAll({ type: 'CLEAR' });
+            showToast('Pizarra limpiada', 'info');
+        });
+
+        // Descargar como PNG
+        downloadBtn.addEventListener('click', () => {
+            const link = document.createElement('a');
+            link.download = `syncdraw-${currentRoom}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            showToast('Dibujo guardado como PNG', 'success');
+        });
+
+        // ------------------------------------------------------------------
+        // 6. Sincronización P2P con PeerJS (WebRTC)
+        // ------------------------------------------------------------------
+        function getRoomPeerId(roomCode) {
+            return `syncdraw-sala-${roomCode.toLowerCase()}`;
+        }
+
+        function cleanupPeer() {
+            if (hostConnection) {
+                try { hostConnection.close(); } catch (e) {}
+                hostConnection = null;
+            }
+            clientConnections.forEach(c => {
+                try { c.close(); } catch (e) {}
+            });
+            clientConnections = [];
+            if (peer) {
+                try { peer.destroy(); } catch (e) {}
+                peer = null;
+            }
+            if (localChannel) {
+                try { localChannel.close(); } catch (e) {}
+                localChannel = null;
+            }
+            isHost = false;
+            usingLocalFallback = false;
+        }
+
+        function enableLocalFallback(reason = 'Modo local (vista previa)') {
+            cleanupPeer();
+            usingLocalFallback = true;
+            if (typeof BroadcastChannel !== 'undefined') {
+                localChannel = new BroadcastChannel(getRoomPeerId(currentRoom));
+                localChannel.onmessage = (event) => handleIncomingPacket(event.data, null);
+                setConnectionStatus('connected', `${reason} • ${currentRoom}`);
+                showToast('WebSocket bloqueado en vista previa: usando modo local', 'info');
+            } else {
+                setConnectionStatus('disconnected', `Sin red (solo dibujo local) • ${currentRoom}`);
+            }
+        }
+
+        function sendPacketToAll(packet) {
+            if (usingLocalFallback) {
+                if (localChannel) localChannel.postMessage(packet);
+                return;
+            }
+            if (isHost) {
+                clientConnections.forEach(conn => {
+                    if (conn.open) conn.send(packet);
+                });
+            } else if (hostConnection && hostConnection.open) {
+                hostConnection.send(packet);
+            }
+        }
+
+        function handleIncomingPacket(packet, sourceConn) {
+            if (!packet || !packet.type) return;
+
+            if (packet.type === 'STROKE_START') {
+                const s = packet.stroke;
+                const newStroke = {
+                    id: s.id,
+                    color: s.color,
+                    size: s.size,
+                    tool: s.tool,
+                    points: [s.point]
+                };
+                strokes.push(newStroke);
+                drawSegment(s.point, s.point, s.color, s.size, s.tool);
+            } else if (packet.type === 'STROKE_POINT') {
+                const stroke = strokes.find(s => s.id === packet.id);
+                if (stroke && stroke.points.length > 0) {
+                    const prev = stroke.points[stroke.points.length - 1];
+                    stroke.points.push(packet.point);
+                    drawSegment(prev, packet.point, stroke.color, stroke.size, stroke.tool);
+                }
+            } else if (packet.type === 'UNDO') {
+                strokes.pop();
+                redrawAll();
+            } else if (packet.type === 'CLEAR') {
+                strokes = [];
+                redrawAll();
+                showToast('El otro dispositivo limpió la pizarra', 'info');
+            } else if (packet.type === 'SYNC_INIT') {
+                if (Array.isArray(packet.strokes)) {
+                    strokes = packet.strokes;
+                    redrawAll();
+                }
+            }
+
+            // Si soy host, retransmitir a otros clientes conectados
+            if (isHost && packet.type !== 'SYNC_INIT') {
+                clientConnections.forEach(conn => {
+                    if (conn !== sourceConn && conn.open) conn.send(packet);
+                });
+            }
+        }
+
+        function connectAsClient(targetHostId) {
+            setConnectionStatus('connecting', `Conectando a sala ${currentRoom}...`);
+            let clientPeer;
+            try {
+                clientPeer = new Peer();
+            } catch (err) {
+                console.warn('WebSocket/PeerJS no permitido en este entorno:', err);
+                enableLocalFallback('Modo local (vista previa)');
+                return;
+            }
+            peer = clientPeer;
+            isHost = false;
+
+            clientPeer.on('open', () => {
+                const conn = clientPeer.connect(targetHostId, { reliable: true });
+                hostConnection = conn;
+
+                conn.on('open', () => {
+                    setConnectionStatus('connected', `Conectado (Cliente) • ${currentRoom}`);
+                    showToast(`Conectado a la sala ${currentRoom}`, 'success');
+                });
+
+                conn.on('data', (data) => handleIncomingPacket(data, conn));
+
+                conn.on('close', () => {
+                    setConnectionStatus('disconnected', 'Host desconectado');
+                    showToast('Se perdió la conexión con el host', 'error');
+                });
+
+                conn.on('error', () => {
+                    setConnectionStatus('error', 'Error de conexión P2P');
+                });
+            });
+
+            clientPeer.on('error', (err) => {
+                if (err.type === 'peer-unavailable') {
+                    setConnectionStatus('error', `Sala ${currentRoom} no encontrada`);
+                    showToast(`No hay anfitrión activo en la sala ${currentRoom}`, 'error');
+                } else {
+                    setConnectionStatus('error', 'Error de conexión P2P');
+                }
+            });
+        }
+
+        function startAsHost(hostId) {
+            setConnectionStatus('connecting', `Creando sala ${currentRoom}...`);
+            let hostPeer;
+            try {
+                hostPeer = new Peer(hostId);
+            } catch (err) {
+                console.warn('WebSocket/PeerJS no permitido en este entorno:', err);
+                enableLocalFallback('Modo local (vista previa)');
+                return;
+            }
+            peer = hostPeer;
+            isHost = true;
+
+            hostPeer.on('open', () => {
+                setConnectionStatus('connected', `Host activo • ${currentRoom}`);
+                showToast(`Sala ${currentRoom} lista (Host P2P)`, 'success');
+            });
+
+            hostPeer.on('connection', (conn) => {
+                clientConnections.push(conn);
+                setConnectionStatus('connected', `Conectado (${clientConnections.length} disp.) • ${currentRoom}`);
+                showToast('¡Un dispositivo se conectó!', 'success');
+
+                conn.on('open', () => {
+                    conn.send({ type: 'SYNC_INIT', strokes });
+                });
+
+                conn.on('data', (data) => handleIncomingPacket(data, conn));
+
+                conn.on('close', () => {
+                    clientConnections = clientConnections.filter(c => c !== conn);
+                    if (clientConnections.length === 0) {
+                        setConnectionStatus('connected', `Host activo • ${currentRoom}`);
+                    } else {
+                        setConnectionStatus('connected', `Conectado (${clientConnections.length} disp.) • ${currentRoom}`);
+                    }
+                });
+            });
+
+            hostPeer.on('error', (err) => {
+                if (err.type === 'unavailable-id') {
+                    cleanupPeer();
+                    if (currentMode === 'both') {
+                        connectAsClient(hostId);
+                    } else {
+                        setConnectionStatus('error', `La sala ${currentRoom} ya tiene un Host`);
+                        showToast(`La sala ${currentRoom} ya está activa en otro dispositivo`, 'error');
+                    }
+                } else {
+                    setConnectionStatus('error', 'Error de conexión P2P');
+                }
+            });
+        }
+
+        function joinRoom(roomCode) {
+            cleanupPeer();
+            currentRoom = roomCode;
+            roomBadge.textContent = `SALA: ${currentRoom}`;
+            const hostId = getRoomPeerId(currentRoom);
+
+            if (currentMode === 'drawer') {
+                connectAsClient(hostId);
+            } else {
+                startAsHost(hostId);
+            }
+        }
+
+        roomForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (isConnected) {
+                cleanupPeer();
+                setConnectionStatus('disconnected', 'Desconectado');
+                showToast('Desconectado de la sala', 'info');
+                return;
+            }
+            const code = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (code.length < 2) {
+                showToast('Ingresa un código de al menos 2 caracteres', 'error');
+                return;
+            }
+            roomInput.value = code;
+            joinRoom(code);
+        });
+
+        retryBtn.addEventListener('click', () => joinRoom(currentRoom));
+
+        modeBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                updateModeUI(btn.dataset.mode);
+                if (isConnected) {
+                    joinRoom(currentRoom);
+                }
+            });
+        });
+
+        // ------------------------------------------------------------------
+        // 7. Arranque Inicial
+        // ------------------------------------------------------------------
+        window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('load', () => {
+            lucide.createIcons();
+            updateModeUI('both');
+            resizeCanvas();
+            joinRoom(currentRoom);
+        });
+    </script>
+</body>
+</html>
