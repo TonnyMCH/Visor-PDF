@@ -14,7 +14,7 @@ const enlaces = {
     enlace13: "trece.html", 
     enlace14: "catorce.html", 
     enlace15: "quince.html", 
-    enlace16: "dieciseis.html"
+    enlace16: "dieciseis.html",
     enlace17: "diecisiete.html",
 
 };
