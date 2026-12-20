@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Catálogo de Medicamentos</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            margin: 0;
+            padding: 20px;
+            text-align: center;
+        }
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 10px;
+        }
+        p.subtitulo {
+            color: #7f8c8d;
+            margin-bottom: 30px;
+        }
+        .galeria {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 20px;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        .tarjeta {
+            background: white;
+            border-radius: 12px;
+            padding: 15px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            user-select: none;
+        }
+        .tarjeta:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 16px rgba(0,0,0,0.15);
+        }
+        .tarjeta:active {
+            transform: scale(0.96);
+        }
+        .tarjeta img {
+            width: 100%;
+            height: 140px;
+            object-fit: contain;
+            border-radius: 8px;
+            margin-bottom: 10px;
+        }
+        .nombre {
+            font-weight: bold;
+            color: #34495e;
+            font-size: 16px;
+        }
+        .codigo-badge {
+            display: inline-block;
+            margin-top: 8px;
+            padding: 4px 10px;
+            background-color: #e8f4f8;
+            color: #2980b9;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        /* Notificación flotante al copiar */
+        #notificacion {
+            visibility: hidden;
+            min-width: 250px;
+            background-color: #27ae60;
+            color: #fff;
+            text-align: center;
+            border-radius: 8px;
+            padding: 16px;
+            position: fixed;
+            z-index: 1;
+            left: 50%;
+            bottom: 30px;
+            transform: translateX(-50%);
+            font-size: 16px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+        #notificacion.mostrar {
+            visibility: visible;
+            animation: fadein 0.3s, fadeout 0.3s 2.2s;
+        }
+        @keyframes fadein {
+            from {bottom: 0; opacity: 0;}
+            to {bottom: 30px; opacity: 1;}
+        }
+        @keyframes fadeout {
+            from {bottom: 30px; opacity: 1;}
+            to {bottom: 0; opacity: 0;}
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Medicamentos</h1>
+    <p class="subtitulo">Pulsa sobre cualquier imagen para copiar su código</p>
+
+    <!-- Aquí se cargarán las tarjetas automáticamente -->
+    <div class="galeria" id="galeria"></div>
+
+    <!-- Mensaje emergente -->
+    <div id="notificacion">¡Código copiado!</div>
+
+    <script>
+        // ==========================================
+        // AQUÍ GUARDAS TUS MEDICAMENTOS Y CÓDIGOS
+        // ==========================================
+        const medicamentos = [
+
+            {
+                nombre: "Paracetamol 500mg",
+                codigo: "100",
+                imagen: "imagenes/paracetamol.jpg"
+            },
+            {
+                nombre: "Multi-síntomas",
+                codigo: "3226",
+                imagen: "imagenes/Multi-síntomas.jpg"
+            },
+            {
+                nombre: "Panadol Ultra",
+                codigo: "3431",
+                imagen: "imagenes/Panadol Ultra.jpg"
+            },
+
+{
+                nombre: "Panadol Extra Fuerte",
+                codigo: "112",
+                imagen: "imagenes/Panadol Extra Fuerte.jpg",
+            },
+
+{
+                nombre: "Panadol Día",
+                codigo: "7451079003615",
+                imagen: "imagenes/Panadol Día.jpg",
+            },
+
+{
+                nombre: "Panadol Noche",
+                codigo: "102056",
+                imagen: "imagenes/Panadol Noche.jpg",
+            },
+
+{
+                nombre: "Panadol Sinus",
+                codigo: "3318",
+                imagen: "imagenes/Panadol Sinus.jpg",
+            },
+{
+                nombre: "Sal Andrews",
+                codigo: "0187",
+                imagen: "imagenes/Sal Andrews.jpg",
+            },
+
+{
+                nombre: "Alka Gastric",
+                codigo: "1509",
+                imagen: "imagenes/Alka Gastric.jpg",
+            },
+
+{
+                nombre: "Alka Seltzer",
+                codigo: "106",
+                imagen: "imagenes/Alka Seltzer.jpg",
+            },
+
+{
+                nombre: "Antiflu-des",
+                codigo: "107",
+                imagen: "imagenes/Antiflu-des.jpg",
+            },
+
+{
+                nombre: "Aleve",
+                codigo: "103",
+                imagen: "imagenes/Aleve.jpg",
+            },
+{
+                nombre: "Aleve Liquid Gels",
+                codigo: "104",
+                imagen: "imagenes/Aleve Liquid.jpg",
+            },
+{
+                nombre: "Dorival",
+                codigo: "117",
+                imagen: "imagenes/Dorival.jpg",
+            },
+
+{
+                nombre: "Pronol",
+                codigo: "116",
+                imagen: "imagenes/Pronol.jpg",
+            },
+
+            // Para agregar más, copia desde { hasta }, y pégalo aquí abajo
+        ];
+
+        const galeria = document.getElementById("galeria");
+        const notificacion = document.getElementById("notificacion");
+
+        // Genera las tarjetas en pantalla
+        medicamentos.forEach(med => {
+            const tarjeta = document.createElement("div");
+            tarjeta.className = "tarjeta";
+            tarjeta.innerHTML = `
+                <img src="${med.imagen}" alt="${med.nombre}">
+                <div class="nombre">${med.nombre}</div>
+                <div class="codigo-badge">Cód: ${med.codigo}</div>
+            `;
+
+            // Acción al pulsar la tarjeta
+            tarjeta.addEventListener("click", () => {
+                copiarCodigo(med.codigo, med.nombre);
+            });
+
+            galeria.appendChild(tarjeta);
+        });
+
+        // Función para copiar al portapapeles
+        function copiarCodigo(codigo, nombre) {
+            navigator.clipboard.writeText(codigo).then(() => {
+                mostrarAviso(`Copiado: ${codigo} (${nombre})`);
+            }).catch(err => {
+                // Respaldo por si se abre sin HTTPS o en navegadores antiguos
+                const inputTemp = document.createElement("input");
+                inputTemp.value = codigo;
+                document.body.appendChild(inputTemp);
+                inputTemp.select();
+                document.execCommand("copy");
+                document.body.removeChild(inputTemp);
+                mostrarAviso(`Copiado: ${codigo} (${nombre})`);
+            });
+        }
+
+        function mostrarAviso(texto) {
+            notificacion.textContent = texto;
+            notificacion.className = "mostrar";
+            setTimeout(() => {
+                notificacion.className = notificacion.className.replace("mostrar", "");
+            }, 2500);
+        }
+    </script>
+
+</body>
+</html>
