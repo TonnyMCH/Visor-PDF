@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SyncCalc - Calculadora en Tiempo Real</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Animación suave para el pulso de estado en vivo */
+        @keyframes livePulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(0.9); }
+        }
+        .animate-live-pulse {
+            animation: livePulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        /* Efecto de botón táctil */
+        .calc-btn {
+            transition: transform 0.08s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .calc-btn:active {
+            transform: scale(0.94);
+        }
+        /* Personalización sutil de la barra de desplazamiento para el historial */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: rgba(148, 163, 184, 0.4);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-300 flex flex-col">
+
+    <!-- Contenedor de notificaciones Toast (sin usar alert/confirm) -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+    <!-- Barra Superior (Header) -->
+    <header class="w-full border-b border-slate-200 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Marca y Estado -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25">
+                    <i data-lucide="calculator" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg leading-tight tracking-tight">SyncCalc</h1>
+                    <div class="flex items-center gap-1.5 text-xs font-medium" id="connection-status-wrapper">
+                        <span id="status-dot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+                        <span id="status-text" class="text-slate-600 dark:text-slate-400">Conectando...</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Controles de Sala y Tema -->
+            <div class="flex items-center gap-2 flex-wrap">
+                <!-- Selector / Input de Código de Sala -->
+                <form id="room-form" class="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 border border-slate-200 dark:border-slate-700">
+                    <label for="room-input" class="text-xs font-semibold text-slate-500 dark:text-slate-400 pl-2 pr-1">Sala:</label>
+                    <input 
+                        type="text" 
+                        id="room-input" 
+                        value="1234" 
+                        maxlength="6" 
+                        placeholder="1234"
+                        class="w-20 bg-transparent text-sm font-mono font-bold uppercase text-center outline-none text-indigo-600 dark:text-indigo-400"
+                        aria-label="Código de sala"
+                    >
+                    <button 
+                        type="submit" 
+                        class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                        title="Unirse o cambiar de sala"
+                    >
+                        Unirse
+                    </button>
+                </form>
+
+                <!-- Botón Copiar Sala -->
+                <button 
+                    id="copy-room-btn" 
+                    type="button"
+                    class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                    title="Copiar código de sala"
+                >
+                    <i data-lucide="copy" class="w-4 h-4"></i>
+                </button>
+
+                <!-- Botón Nueva Sala Aleatoria -->
+                <button 
+                    id="random-room-btn" 
+                    type="button"
+                    class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                    title="Generar nueva sala aleatoria"
+                >
+                    <i data-lucide="shuffle" class="w-4 h-4"></i>
+                </button>
+
+                <!-- Selector Modo Claro / Oscuro -->
+                <button 
+                    id="theme-toggle" 
+                    type="button"
+                    class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                    title="Cambiar tema claro/oscuro"
+                >
+                    <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+                    <i data-lucide="moon" class="w-4 h-4 block dark:hidden text-indigo-600"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-6 flex flex-col gap-6">
+        
+        <!-- Selector de Rol / Modo -->
+        <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-2">
+                Rol de este dispositivo:
+            </span>
+            <div class="grid grid-cols-3 gap-1.5 w-full sm:w-auto" role="tablist" aria-label="Selector de modo">
+                <button 
+                    type="button" 
+                    data-mode="sender"
+                    class="mode-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                >
+                    <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                    <span>Emisor</span>
+                </button>
+                <button 
+                    type="button" 
+                    data-mode="receiver"
+                    class="mode-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                >
+                    <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
+                    <span>Receptor</span>
+                </button>
+                <button 
+                    type="button" 
+                    data-mode="both"
+                    class="mode-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                >
+                    <i data-lucide="arrow-left-right" class="w-3.5 h-3.5"></i>
+                    <span>Ambos</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- Grid Principal: Emisor / Receptor / Historial -->
+        <div id="workspace-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- PANEL EMISOR (Calculadora) -->
+            <section id="sender-panel" class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+                        <h2 class="font-bold text-sm">Modo Emisor (Calculadora)</h2>
+                    </div>
+                    <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        Envía en vivo
+                    </span>
+                </div>
+
+                <!-- Pantalla local de la calculadora -->
+                <div class="p-5 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800 text-right">
+                    <div id="calc-expression" class="text-sm font-mono text-slate-500 dark:text-slate-400 min-h-[1.25rem] truncate">
+                        
+                    </div>
+                    <div id="calc-display" class="text-4xl sm:text-5xl font-mono font-bold tracking-tight text-slate-900 dark:text-white mt-1 truncate">
+                        0
+                    </div>
+                </div>
+
+                <!-- Teclado de la calculadora -->
+                <div class="p-4 grid grid-cols-4 gap-2.5 sm:gap-3">
+                    <button type="button" data-action="clear" class="calc-btn col-span-2 py-4 rounded-2xl bg-rose-100 hover:bg-rose-200 text-rose-700 dark:bg-rose-950/60 dark:hover:bg-rose-900/70 dark:text-rose-300 font-bold text-lg cursor-pointer">
+                        C (Limpiar)
+                    </button>
+                    <button type="button" data-action="backspace" class="calc-btn py-4 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-bold text-lg flex items-center justify-center cursor-pointer" title="Borrar último dígito">
+                        <i data-lucide="delete" class="w-5 h-5"></i>
+                    </button>
+                    <button type="button" data-op="÷" class="calc-btn py-4 rounded-2xl bg-indigo-100 hover:bg-indigo-200 text-indigo-700 dark:bg-indigo-950/80 dark:hover:bg-indigo-900 dark:text-indigo-300 font-bold text-2xl cursor-pointer">
+                        ÷
+                    </button>
+
+                    <button type="button" data-num="7" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">7</button>
+                    <button type="button" data-num="8" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">8</button>
+                    <button type="button" data-num="9" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">9</button>
+                    <button type="button" data-op="×" class="calc-btn py-4 rounded-2xl bg-indigo-100 hover:bg-indigo-200 text-indigo-700 dark:bg-indigo-950/80 dark:hover:bg-indigo-900 dark:text-indigo-300 font-bold text-2xl cursor-pointer">
+                        ×
+                    </button>
+
+                    <button type="button" data-num="4" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">4</button>
+                    <button type="button" data-num="5" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">5</button>
+                    <button type="button" data-num="6" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">6</button>
+                    <button type="button" data-op="-" class="calc-btn py-4 rounded-2xl bg-indigo-100 hover:bg-indigo-200 text-indigo-700 dark:bg-indigo-950/80 dark:hover:bg-indigo-900 dark:text-indigo-300 font-bold text-2xl cursor-pointer">
+                        −
+                    </button>
+
+                    <button type="button" data-num="1" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">1</button>
+                    <button type="button" data-num="2" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">2</button>
+                    <button type="button" data-num="3" class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">3</button>
+                    <button type="button" data-op="+" class="calc-btn py-4 rounded-2xl bg-indigo-100 hover:bg-indigo-200 text-indigo-700 dark:bg-indigo-950/80 dark:hover:bg-indigo-900 dark:text-indigo-300 font-bold text-2xl cursor-pointer">
+                        +
+                    </button>
+
+                    <button type="button" data-num="0" class="calc-btn col-span-2 py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-semibold text-xl cursor-pointer">0</button>
+                    <button type="button" data-num="." class="calc-btn py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700 font-bold text-2xl cursor-pointer">.</button>
+                    <button type="button" data-action="equals" class="calc-btn py-4 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold text-2xl shadow-lg shadow-indigo-500/30 cursor-pointer">
+                        =
+                    </button>
+                </div>
+            </section>
+
+            <!-- PANEL RECEPTOR (Pantalla Remota) + HISTORIAL -->
+            <div id="receiver-wrapper" class="lg:col-span-7 flex flex-col gap-6">
+                
+                <!-- Pantalla Remota -->
+                <section id="receiver-panel" class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none overflow-hidden">
+                    <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-live-pulse"></span>
+                            <h2 class="font-bold text-sm">Modo Receptor (Pantalla Remota)</h2>
+                        </div>
+                        <span id="remote-room-badge" class="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            SALA: 1234
+                        </span>
+                    </div>
+
+                    <div class="p-8 sm:p-10 bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 flex flex-col items-end justify-center min-h-[210px] relative">
+                        <span class="absolute top-4 left-5 text-xs font-medium text-slate-400 dark:text-slate-500 flex items-center gap-1.5">
+                            <i data-lucide="radio" class="w-3.5 h-3.5 text-emerald-500"></i>
+                            <span id="remote-last-update">Esperando señal...</span>
+                        </span>
+                        
+                        <div id="remote-expression" class="text-lg sm:text-2xl font-mono text-slate-500 dark:text-slate-400 min-h-[2rem] break-all text-right w-full">
+                            —
+                        </div>
+                        <div id="remote-display" class="text-5xl sm:text-7xl font-mono font-extrabold tracking-tight text-slate-900 dark:text-white mt-2 break-all text-right w-full transition-transform duration-150">
+                            0
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Historial Reciente -->
+                <section id="history-panel" class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+                    <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="history" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
+                            <h2 class="font-bold text-sm">Historial de la sala</h2>
+                        </div>
+                        <button 
+                            id="clear-history-btn" 
+                            type="button"
+                            class="text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 transition-colors cursor-pointer"
+                        >
+                            Limpiar historial
+                        </button>
+                    </div>
+                    <div id="history-list" class="p-4 max-h-64 overflow-y-auto custom-scrollbar flex flex-col gap-2">
+                        <p class="text-sm text-center text-slate-400 dark:text-slate-500 py-6">
+                            Aún no hay operaciones registradas en esta sala.
+                        </p>
+                    </div>
+                </section>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- Pie de página discreto -->
+    <footer class="w-full py-4 text-center text-xs text-slate-400 dark:text-slate-600">
+        Abre esta misma página en otro teléfono o computadora con el mismo código de sala para sincronizar en vivo.
+    </footer>
+
+    <!-- Lógica de la aplicación + Firebase Firestore en tiempo real -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            doc, 
+            setDoc, 
+            onSnapshot, 
+            collection, 
+            addDoc, 
+            getDocs, 
+            deleteDoc 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ------------------------------------------------------------------
+        // 1. Inicialización de Firebase y Variables de Entorno
+        // ------------------------------------------------------------------
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'synccalc-default-app';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let useFirebase = false;
+
+        try {
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                useFirebase = true;
+            }
+        } catch (err) {
+            console.warn("Firebase no disponible en este entorno, se usará BroadcastChannel local:", err);
+        }
+
+        // Canal de respaldo para sincronizar entre pestañas del mismo navegador si no hay config de Firebase
+        const localChannel = new BroadcastChannel('synccalc_realtime_channel');
+
+        // ------------------------------------------------------------------
+        // 2. Estado de la Aplicación
+        // ------------------------------------------------------------------
+        let currentRoom = '1234';
+        let currentMode = 'both'; // 'sender' | 'receiver' | 'both'
+        let unsubscribeState = null;
+        let unsubscribeHistory = null;
+        const deviceId = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+        // Estado local de la calculadora
+        let calcState = {
+            current: '0',
+            previous: '',
+            operator: null,
+            shouldReset: false,
+            expression: ''
+        };
+
+        // ------------------------------------------------------------------
+        // 3. Referencias al DOM
+        // ------------------------------------------------------------------
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const roomForm = document.getElementById('room-form');
+        const roomInput = document.getElementById('room-input');
+        const copyRoomBtn = document.getElementById('copy-room-btn');
+        const randomRoomBtn = document.getElementById('random-room-btn');
+        const themeToggle = document.getElementById('theme-toggle');
+        const remoteRoomBadge = document.getElementById('remote-room-badge');
+        const remoteLastUpdate = document.getElementById('remote-last-update');
+
+        const calcExpressionEl = document.getElementById('calc-expression');
+        const calcDisplayEl = document.getElementById('calc-display');
+        const remoteExpressionEl = document.getElementById('remote-expression');
+        const remoteDisplayEl = document.getElementById('remote-display');
+        const historyListEl = document.getElementById('history-list');
+        const clearHistoryBtn = document.getElementById('clear-history-btn');
+
+        const senderPanel = document.getElementById('sender-panel');
+        const receiverWrapper = document.getElementById('receiver-wrapper');
+        const workspaceGrid = document.getElementById('workspace-grid');
+        const modeBtns = document.querySelectorAll('.mode-btn');
+
+        // ------------------------------------------------------------------
+        // 4. Utilidades UI (Toast, Tema, Copiar)
+        // ------------------------------------------------------------------
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-900 text-white dark:bg-white dark:text-slate-900',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white'
+            };
+            toast.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold transition-all duration-300 opacity-0 translate-y-2 pointer-events-auto`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('opacity-0', 'translate-y-2');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        function setConnectionStatus(status, text) {
+            statusText.textContent = text;
+            statusDot.className = 'w-2 h-2 rounded-full';
+            if (status === 'connected') {
+                statusDot.classList.add('bg-emerald-500', 'animate-live-pulse');
+            } else if (status === 'connecting') {
+                statusDot.classList.add('bg-amber-500', 'animate-pulse');
+            } else {
+                statusDot.classList.add('bg-rose-500');
+            }
+        }
+
+        function updateModeUI(mode) {
+            currentMode = mode;
+            modeBtns.forEach(btn => {
+                const isActive = btn.dataset.mode === mode;
+                if (isActive) {
+                    btn.className = 'mode-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-indigo-600 text-white shadow-md shadow-indigo-500/25';
+                } else {
+                    btn.className = 'mode-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800';
+                }
+            });
+
+            if (mode === 'sender') {
+                senderPanel.classList.remove('hidden', 'lg:col-span-5');
+                senderPanel.classList.add('lg:col-span-6', 'lg:col-start-4');
+                receiverWrapper.classList.add('hidden');
+            } else if (mode === 'receiver') {
+                senderPanel.classList.add('hidden');
+                receiverWrapper.classList.remove('hidden', 'lg:col-span-7');
+                receiverWrapper.classList.add('lg:col-span-8', 'lg:col-start-3');
+            } else {
+                senderPanel.classList.remove('hidden', 'lg:col-span-6', 'lg:col-start-4');
+                senderPanel.classList.add('lg:col-span-5');
+                receiverWrapper.classList.remove('hidden', 'lg:col-span-8', 'lg:col-start-3');
+                receiverWrapper.classList.add('lg:col-span-7');
+            }
+        }
+
+        themeToggle.addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+        });
+
+        copyRoomBtn.addEventListener('click', () => {
+            const tempInput = document.createElement('input');
+            tempInput.value = currentRoom;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast(`Código de sala "${currentRoom}" copiado`, 'success');
+        });
+
+        randomRoomBtn.addEventListener('click', () => {
+            const randomCode = Math.floor(1000 + Math.random() * 9000).toString();
+            roomInput.value = randomCode;
+            joinRoom(randomCode);
+        });
+
+        roomForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const code = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (code.length < 2) {
+                showToast('Ingresa un código de al menos 2 caracteres', 'error');
+                return;
+            }
+            roomInput.value = code;
+            joinRoom(code);
+        });
+
+        modeBtns.forEach(btn => {
+            btn.addEventListener('click', () => updateModeUI(btn.dataset.mode));
+        });
+
+        // ------------------------------------------------------------------
+        // 5. Lógica de la Calculadora
+        // ------------------------------------------------------------------
+        function formatNumber(val) {
+            if (val === 'Error') return 'Error';
+            if (val === '' || val === '-') return val || '0';
+            if (val.endsWith('.')) return val;
+            const parts = val.split('.');
+            const intPart = parts[0];
+            const decPart = parts[1];
+            const num = Number(intPart);
+            if (isNaN(num)) return val;
+            const formattedInt = num.toLocaleString('es-ES');
+            return decPart !== undefined ? `${formattedInt}.${decPart}` : formattedInt;
+        }
+
+        function compute(a, b, op) {
+            const numA = parseFloat(a);
+            const numB = parseFloat(b);
+            if (isNaN(numA) || isNaN(numB)) return '0';
+            let res = 0;
+            switch (op) {
+                case '+': res = numA + numB; break;
+                case '-': res = numA - numB; break;
+                case '×': res = numA * numB; break;
+                case '÷':
+                    if (numB === 0) return 'Error';
+                    res = numA / numB;
+                    break;
+                default: return b;
+            }
+            // Evitar imprecisiones de punto flotante (ej. 0.1 + 0.2)
+            return parseFloat(res.toPrecision(12)).toString();
+        }
+
+        function updateLocalDisplay() {
+            calcDisplayEl.textContent = formatNumber(calcState.current);
+            calcExpressionEl.textContent = calcState.expression;
+        }
+
+        function handleNumber(num) {
+            if (calcState.current === 'Error' || calcState.shouldReset) {
+                calcState.current = num === '.' ? '0.' : num;
+                calcState.shouldReset = false;
+            } else {
+                if (num === '.' && calcState.current.includes('.')) return;
+                if (calcState.current === '0' && num !== '.') {
+                    calcState.current = num;
+                } else if (calcState.current.length < 15) {
+                    calcState.current += num;
+                }
+            }
+            if (calcState.operator && calcState.previous !== '') {
+                calcState.expression = `${calcState.previous} ${calcState.operator} ${calcState.current}`;
+            } else {
+                calcState.expression = '';
+            }
+            updateLocalDisplay();
+            broadcastState(calcState.expression, calcState.current, false);
+        }
+
+        function handleOperator(op) {
+            if (calcState.current === 'Error') return;
+            if (calcState.operator && calcState.previous !== '' && !calcState.shouldReset) {
+                const res = compute(calcState.previous, calcState.current, calcState.operator);
+                calcState.previous = res;
+                calcState.current = res;
+            } else {
+                calcState.previous = calcState.current;
+            }
+            calcState.operator = op;
+            calcState.shouldReset = true;
+            calcState.expression = `${calcState.previous} ${op}`;
+            updateLocalDisplay();
+            broadcastState(calcState.expression, calcState.current, false);
+        }
+
+        function handleEquals() {
+            if (!calcState.operator || calcState.previous === '') return;
+            const expr = `${calcState.previous} ${calcState.operator} ${calcState.current} =`;
+            const res = compute(calcState.previous, calcState.current, calcState.operator);
+            calcState.expression = expr;
+            calcState.current = res;
+            calcState.previous = '';
+            calcState.operator = null;
+            calcState.shouldReset = true;
+            updateLocalDisplay();
+            broadcastState(expr, res, true);
+        }
+
+        function handleClear() {
+            calcState = {
+                current: '0',
+                previous: '',
+                operator: null,
+                shouldReset: false,
+                expression: ''
+            };
+            updateLocalDisplay();
+            broadcastState('', '0', false);
+        }
+
+        function handleBackspace() {
+            if (calcState.shouldReset || calcState.current === 'Error') {
+                handleClear();
+                return;
+            }
+            calcState.current = calcState.current.length > 1 ? calcState.current.slice(0, -1) : '0';
+            if (calcState.operator && calcState.previous !== '') {
+                calcState.expression = `${calcState.previous} ${calcState.operator} ${calcState.current}`;
+            }
+            updateLocalDisplay();
+            broadcastState(calcState.expression, calcState.current, false);
+        }
+
+        // Eventos de botones de la calculadora
+        document.querySelectorAll('[data-num]').forEach(btn => {
+            btn.addEventListener('click', () => handleNumber(btn.dataset.num));
+        });
+        document.querySelectorAll('[data-op]').forEach(btn => {
+            btn.addEventListener('click', () => handleOperator(btn.dataset.op));
+        });
+        document.querySelector('[data-action="equals"]').addEventListener('click', handleEquals);
+        document.querySelector('[data-action="clear"]').addEventListener('click', handleClear);
+        document.querySelector('[data-action="backspace"]').addEventListener('click', handleBackspace);
+
+        // Soporte de teclado físico (cuando no se está escribiendo en el input de sala)
+        window.addEventListener('keydown', (e) => {
+            if (document.activeElement === roomInput) return;
+            if (currentMode === 'receiver') return;
+
+            if (e.key >= '0' && e.key <= '9') handleNumber(e.key);
+            else if (e.key === '.') handleNumber('.');
+            else if (e.key === '+') handleOperator('+');
+            else if (e.key === '-') handleOperator('-');
+            else if (e.key === '*') handleOperator('×');
+            else if (e.key === '/') { e.preventDefault(); handleOperator('÷'); }
+            else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); handleEquals(); }
+            else if (e.key === 'Escape' || e.key.toLowerCase() === 'c') handleClear();
+            else if (e.key === 'Backspace') handleBackspace();
+        });
+
+        // ------------------------------------------------------------------
+        // 6. Sincronización en Tiempo Real (Firebase + BroadcastChannel)
+        // ------------------------------------------------------------------
+        function renderRemoteScreen(data) {
+            remoteExpressionEl.textContent = data.expression || '—';
+            remoteDisplayEl.textContent = formatNumber(data.value ?? '0');
+
+            // Pequeño efecto visual de recepción
+            remoteDisplayEl.classList.add('scale-105', 'text-indigo-600', 'dark:text-indigo-400');
+            setTimeout(() => {
+                remoteDisplayEl.classList.remove('scale-105', 'text-indigo-600', 'dark:text-indigo-400');
+            }, 140);
+
+            if (data.updatedAt) {
+                const time = new Date(data.updatedAt).toLocaleTimeString('es-ES', {
+                    hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+                remoteLastUpdate.textContent = `Actualizado a las ${time}`;
+            }
+        }
+
+        function renderHistory(items) {
+            if (!items || items.length === 0) {
+                historyListEl.innerHTML = `
+                    <p class="text-sm text-center text-slate-400 dark:text-slate-500 py-6">
+                        Aún no hay operaciones registradas en esta sala.
+                    </p>
+                `;
+                return;
+            }
+            historyListEl.innerHTML = items.map(item => {
+                const time = new Date(item.timestamp).toLocaleTimeString('es-ES', {
+                    hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+                return `
+                    <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+                        <div class="flex flex-col min-w-0">
+                            <span class="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">${item.expression}</span>
+                            <span class="text-base font-mono font-bold text-slate-900 dark:text-white truncate">${formatNumber(item.result)}</span>
+                        </div>
+                        <span class="text-[11px] font-mono text-slate-400 shrink-0">${time}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function broadcastState(expression, value, saveToHistory) {
+            const payload = {
+                expression,
+                value,
+                updatedAt: Date.now(),
+                sender: deviceId
+            };
+
+            // Actualizar también pantalla remota local inmediatamente si estamos en modo Ambos
+            renderRemoteScreen(payload);
+
+            // Emitir por BroadcastChannel local (para pestañas en el mismo dispositivo)
+            localChannel.postMessage({
+                type: 'STATE_UPDATE',
+                room: currentRoom,
+                payload
+            });
+
+            if (saveToHistory) {
+                localChannel.postMessage({
+                    type: 'HISTORY_ADD',
+                    room: currentRoom,
+                    item: { expression, result: value, timestamp: payload.updatedAt }
+                });
+            }
+
+            // Si Firebase está activo y autenticado, guardar en Firestore
+            if (useFirebase && currentUser) {
+                try {
+                    const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', `calc_room_${currentRoom}`, 'live_state');
+                    await setDoc(roomDocRef, payload);
+
+                    if (saveToHistory) {
+                        const historyColRef = collection(db, 'artifacts', appId, 'public', 'data', `calc_history_${currentRoom}`);
+                        await addDoc(historyColRef, {
+                            expression,
+                            result: value,
+                            timestamp: payload.updatedAt,
+                            sender: deviceId
+                        });
+                    }
+                } catch (err) {
+                    console.error("Error enviando datos a Firebase:", err);
+                }
+            }
+        }
+
+        // Escuchar eventos del canal local de respaldo
+        const localHistoryCache = {};
+        localChannel.onmessage = (event) => {
+            const msg = event.data;
+            if (!msg || msg.room !== currentRoom) return;
+            if (msg.type === 'STATE_UPDATE') {
+                renderRemoteScreen(msg.payload);
+            } else if (msg.type === 'HISTORY_ADD') {
+                if (!localHistoryCache[currentRoom]) localHistoryCache[currentRoom] = [];
+                localHistoryCache[currentRoom].unshift(msg.item);
+                if (!useFirebase) renderHistory(localHistoryCache[currentRoom]);
+            }
+        };
+
+        clearHistoryBtn.addEventListener('click', async () => {
+            localHistoryCache[currentRoom] = [];
+            renderHistory([]);
+
+            if (useFirebase && currentUser) {
+                try {
+                    const historyColRef = collection(db, 'artifacts', appId, 'public', 'data', `calc_history_${currentRoom}`);
+                    const snapshot = await getDocs(historyColRef);
+                    const deletions = snapshot.docs.map(d => deleteDoc(d.ref));
+                    await Promise.all(deletions);
+                    showToast('Historial de la sala limpiado', 'info');
+                } catch (err) {
+                    console.error("Error limpiando historial:", err);
+                    showToast('No se pudo limpiar el historial', 'error');
+                }
+            }
+        });
+
+        function joinRoom(roomCode) {
+            currentRoom = roomCode;
+            remoteRoomBadge.textContent = `SALA: ${currentRoom}`;
+            setConnectionStatus('connecting', `Conectando a sala ${currentRoom}...`);
+
+            // Cancelar suscripciones anteriores
+            if (unsubscribeState) { unsubscribeState(); unsubscribeState = null; }
+            if (unsubscribeHistory) { unsubscribeHistory(); unsubscribeHistory = null; }
+
+            if (!useFirebase || !currentUser) {
+                setConnectionStatus('connected', `Conectado en la sala ${currentRoom}`);
+                renderHistory(localHistoryCache[currentRoom] || []);
+                return;
+            }
+
+            // Suscribirse al estado en vivo de la sala
+            const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', `calc_room_${currentRoom}`, 'live_state');
+            unsubscribeState = onSnapshot(roomDocRef, (snapshot) => {
+                setConnectionStatus('connected', `Conectado en la sala ${currentRoom}`);
+                if (snapshot.exists()) {
+                    renderRemoteScreen(snapshot.data());
+                } else {
+                    renderRemoteScreen({ expression: '—', value: '0' });
+                    remoteLastUpdate.textContent = 'Sala lista, esperando operación...';
+                }
+            }, (error) => {
+                console.error("Error escuchando sala:", error);
+                setConnectionStatus('error', 'Error de conexión');
+            });
+
+            // Suscribirse al historial reciente de la sala (ordenamiento en JS para cumplir reglas de Firestore)
+            const historyColRef = collection(db, 'artifacts', appId, 'public', 'data', `calc_history_${currentRoom}`);
+            unsubscribeHistory = onSnapshot(historyColRef, (snapshot) => {
+                const items = snapshot.docs.map(d => d.data());
+                items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                renderHistory(items.slice(0, 25));
+            }, (error) => {
+                console.error("Error escuchando historial:", error);
+            });
+
+            showToast(`Unido a la sala ${currentRoom}`, 'success');
+        }
+
+        // ------------------------------------------------------------------
+        // 7. Arranque Inicial
+        // ------------------------------------------------------------------
+        async function initApp() {
+            lucide.createIcons();
+            updateModeUI('both');
+
+            if (useFirebase && auth) {
+                try {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                        currentUser = cred.user;
+                    } else {
+                        const cred = await signInAnonymously(auth);
+                        currentUser = cred.user;
+                    }
+                } catch (err) {
+                    console.error("Error de autenticación Firebase:", err);
+                }
+            }
+
+            joinRoom(currentRoom);
+        }
+
+        window.addEventListener('load', initApp);
+    </script>
+</body>
+</html>
