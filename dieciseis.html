@@ -313,4 +313,576 @@
     <!-- Lógica de la aplicación + PeerJS (WebRTC P2P en tiempo real) -->
     <script>
         // ------------------------------------------------------------------
-        // 1. Estado de la Ap
+        // 1. Estado de la Aplicación y PeerJS
+        // ------------------------------------------------------------------
+        let currentRoom = '1234';
+        let currentMode = 'both'; // 'sender' | 'receiver' | 'both'
+        let peer = null;
+        let hostConnection = null;     // Conexión cuando este dispositivo es Cliente
+        let clientConnections = [];    // Conexiones activas cuando este dispositivo es Host
+        let isHost = false;
+        let localHistory = [];
+        const deviceId = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+        // Estado local de la calculadora
+        let calcState = {
+            current: '0',
+            previous: '',
+            operator: null,
+            shouldReset: false,
+            expression: ''
+        };
+
+        // ------------------------------------------------------------------
+        // 2. Referencias al DOM
+        // ------------------------------------------------------------------
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const retryBtn = document.getElementById('retry-btn');
+        const roomForm = document.getElementById('room-form');
+        const roomInput = document.getElementById('room-input');
+        const copyRoomBtn = document.getElementById('copy-room-btn');
+        const randomRoomBtn = document.getElementById('random-room-btn');
+        const themeToggle = document.getElementById('theme-toggle');
+        const remoteRoomBadge = document.getElementById('remote-room-badge');
+        const remoteLastUpdate = document.getElementById('remote-last-update');
+
+        const calcExpressionEl = document.getElementById('calc-expression');
+        const calcDisplayEl = document.getElementById('calc-display');
+        const remoteExpressionEl = document.getElementById('remote-expression');
+        const remoteDisplayEl = document.getElementById('remote-display');
+        const historyListEl = document.getElementById('history-list');
+        const clearHistoryBtn = document.getElementById('clear-history-btn');
+
+        const senderPanel = document.getElementById('sender-panel');
+        const receiverWrapper = document.getElementById('receiver-wrapper');
+        const modeBtns = document.querySelectorAll('.mode-btn');
+
+        // ------------------------------------------------------------------
+        // 3. Utilidades UI (Toast, Estado de Conexión, Tema, Copiar)
+        // ------------------------------------------------------------------
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-900 text-white dark:bg-white dark:text-slate-900',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white'
+            };
+            toast.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold transition-all duration-300 opacity-0 translate-y-2 pointer-events-auto`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('opacity-0', 'translate-y-2');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2800);
+        }
+
+        function setConnectionStatus(status, text) {
+            statusText.textContent = text;
+            statusDot.className = 'w-2 h-2 rounded-full';
+            if (status === 'connected') {
+                statusDot.classList.add('bg-emerald-500', 'animate-live-pulse');
+                retryBtn.classList.add('hidden');
+            } else if (status === 'connecting') {
+                statusDot.classList.add('bg-amber-500', 'animate-pulse');
+                retryBtn.classList.add('hidden');
+            } else if (status === 'error') {
+                statusDot.classList.add('bg-rose-500');
+                retryBtn.classList.remove('hidden');
+            } else {
+                // disconnected
+                statusDot.classList.add('bg-slate-400');
+                retryBtn.classList.remove('hidden');
+            }
+        }
+
+        function updateModeUI(mode) {
+            currentMode = mode;
+            modeBtns.forEach(btn => {
+                const isActive = btn.dataset.mode === mode;
+                if (isActive) {
+                    btn.className = 'mode-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer bg-indigo-600 text-white shadow-md shadow-indigo-500/25';
+                } else {
+                    btn.className = 'mode-btn px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800';
+                }
+            });
+
+            if (mode === 'sender') {
+                senderPanel.classList.remove('hidden', 'lg:col-span-5');
+                senderPanel.classList.add('lg:col-span-6', 'lg:col-start-4');
+                receiverWrapper.classList.add('hidden');
+            } else if (mode === 'receiver') {
+                senderPanel.classList.add('hidden');
+                receiverWrapper.classList.remove('hidden', 'lg:col-span-7');
+                receiverWrapper.classList.add('lg:col-span-8', 'lg:col-start-3');
+            } else {
+                senderPanel.classList.remove('hidden', 'lg:col-span-6', 'lg:col-start-4');
+                senderPanel.classList.add('lg:col-span-5');
+                receiverWrapper.classList.remove('hidden', 'lg:col-span-8', 'lg:col-start-3');
+                receiverWrapper.classList.add('lg:col-span-7');
+            }
+        }
+
+        themeToggle.addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+        });
+
+        copyRoomBtn.addEventListener('click', () => {
+            const tempInput = document.createElement('input');
+            tempInput.value = currentRoom;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast(`Código de sala "${currentRoom}" copiado`, 'success');
+        });
+
+        randomRoomBtn.addEventListener('click', () => {
+            const randomCode = Math.floor(1000 + Math.random() * 9000).toString();
+            roomInput.value = randomCode;
+            joinRoom(randomCode);
+        });
+
+        retryBtn.addEventListener('click', () => {
+            joinRoom(currentRoom);
+        });
+
+        roomForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const code = roomInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (code.length < 2) {
+                showToast('Ingresa un código de al menos 2 caracteres', 'error');
+                return;
+            }
+            roomInput.value = code;
+            joinRoom(code);
+        });
+
+        modeBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const newMode = btn.dataset.mode;
+                updateModeUI(newMode);
+                // Reconectar según el rol elegido si cambia entre Emisor y Receptor/Ambos
+                joinRoom(currentRoom);
+            });
+        });
+
+        // ------------------------------------------------------------------
+        // 4. Lógica de la Calculadora
+        // ------------------------------------------------------------------
+        function formatNumber(val) {
+            if (val === 'Error') return 'Error';
+            if (val === '' || val === '-') return val || '0';
+            if (String(val).endsWith('.')) return String(val);
+            const parts = String(val).split('.');
+            const intPart = parts[0];
+            const decPart = parts[1];
+            const num = Number(intPart);
+            if (isNaN(num)) return String(val);
+            const formattedInt = num.toLocaleString('es-ES');
+            return decPart !== undefined ? `${formattedInt}.${decPart}` : formattedInt;
+        }
+
+        function compute(a, b, op) {
+            const numA = parseFloat(a);
+            const numB = parseFloat(b);
+            if (isNaN(numA) || isNaN(numB)) return '0';
+            let res = 0;
+            switch (op) {
+                case '+': res = numA + numB; break;
+                case '-': res = numA - numB; break;
+                case '×': res = numA * numB; break;
+                case '÷':
+                    if (numB === 0) return 'Error';
+                    res = numA / numB;
+                    break;
+                default: return b;
+            }
+            return parseFloat(res.toPrecision(12)).toString();
+        }
+
+        function updateLocalDisplay() {
+            calcDisplayEl.textContent = formatNumber(calcState.current);
+            calcExpressionEl.textContent = calcState.expression;
+        }
+
+        function handleNumber(num) {
+            if (calcState.current === 'Error' || calcState.shouldReset) {
+                calcState.current = num === '.' ? '0.' : num;
+                calcState.shouldReset = false;
+            } else {
+                if (num === '.' && calcState.current.includes('.')) return;
+                if (calcState.current === '0' && num !== '.') {
+                    calcState.current = num;
+                } else if (calcState.current.length < 15) {
+                    calcState.current += num;
+                }
+            }
+            if (calcState.operator && calcState.previous !== '') {
+                calcState.expression = `${calcState.previous} ${calcState.operator} ${calcState.current}`;
+            } else {
+                calcState.expression = '';
+            }
+            updateLocalDisplay();
+            broadcastState(calcState.expression, calcState.current, false);
+        }
+
+        function handleOperator(op) {
+            if (calcState.current === 'Error') return;
+            if (calcState.operator && calcState.previous !== '' && !calcState.shouldReset) {
+                const res = compute(calcState.previous, calcState.current, calcState.operator);
+                calcState.previous = res;
+                calcState.current = res;
+            } else {
+                calcState.previous = calcState.current;
+            }
+            calcState.operator = op;
+            calcState.shouldReset = true;
+            calcState.expression = `${calcState.previous} ${op}`;
+            updateLocalDisplay();
+            broadcastState(calcState.expression, calcState.current, false);
+        }
+
+        function handleEquals() {
+            if (!calcState.operator || calcState.previous === '') return;
+            const expr = `${calcState.previous} ${calcState.operator} ${calcState.current} =`;
+            const res = compute(calcState.previous, calcState.current, calcState.operator);
+            calcState.expression = expr;
+            calcState.current = res;
+            calcState.previous = '';
+            calcState.operator = null;
+            calcState.shouldReset = true;
+            updateLocalDisplay();
+            broadcastState(expr, res, true);
+        }
+
+        function handleClear() {
+            calcState = {
+                current: '0',
+                previous: '',
+                operator: null,
+                shouldReset: false,
+                expression: ''
+            };
+            updateLocalDisplay();
+            broadcastState('', '0', false);
+        }
+
+        function handleBackspace() {
+            if (calcState.shouldReset || calcState.current === 'Error') {
+                handleClear();
+                return;
+            }
+            calcState.current = calcState.current.length > 1 ? calcState.current.slice(0, -1) : '0';
+            if (calcState.operator && calcState.previous !== '') {
+                calcState.expression = `${calcState.previous} ${calcState.operator} ${calcState.current}`;
+            }
+            updateLocalDisplay();
+            broadcastState(calcState.expression, calcState.current, false);
+        }
+
+        document.querySelectorAll('[data-num]').forEach(btn => {
+            btn.addEventListener('click', () => handleNumber(btn.dataset.num));
+        });
+        document.querySelectorAll('[data-op]').forEach(btn => {
+            btn.addEventListener('click', () => handleOperator(btn.dataset.op));
+        });
+        document.querySelector('[data-action="equals"]').addEventListener('click', handleEquals);
+        document.querySelector('[data-action="clear"]').addEventListener('click', handleClear);
+        document.querySelector('[data-action="backspace"]').addEventListener('click', handleBackspace);
+
+        window.addEventListener('keydown', (e) => {
+            if (document.activeElement === roomInput) return;
+            if (currentMode === 'receiver') return;
+
+            if (e.key >= '0' && e.key <= '9') handleNumber(e.key);
+            else if (e.key === '.') handleNumber('.');
+            else if (e.key === '+') handleOperator('+');
+            else if (e.key === '-') handleOperator('-');
+            else if (e.key === '*') handleOperator('×');
+            else if (e.key === '/') { e.preventDefault(); handleOperator('÷'); }
+            else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); handleEquals(); }
+            else if (e.key === 'Escape' || e.key.toLowerCase() === 'c') handleClear();
+            else if (e.key === 'Backspace') handleBackspace();
+        });
+
+        // ------------------------------------------------------------------
+        // 5. Renderizado de Pantalla Remota e Historial
+        // ------------------------------------------------------------------
+        function renderRemoteScreen(data) {
+            remoteExpressionEl.textContent = data.expression || '—';
+            remoteDisplayEl.textContent = formatNumber(data.value ?? '0');
+
+            remoteDisplayEl.classList.add('scale-105', 'text-indigo-600', 'dark:text-indigo-400');
+            setTimeout(() => {
+                remoteDisplayEl.classList.remove('scale-105', 'text-indigo-600', 'dark:text-indigo-400');
+            }, 140);
+
+            if (data.updatedAt) {
+                const time = new Date(data.updatedAt).toLocaleTimeString('es-ES', {
+                    hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+                remoteLastUpdate.textContent = `Actualizado a las ${time}`;
+            }
+        }
+
+        function renderHistory(items) {
+            if (!items || items.length === 0) {
+                historyListEl.innerHTML = `
+                    <p class="text-sm text-center text-slate-400 dark:text-slate-500 py-6">
+                        Aún no hay operaciones registradas en esta sala.
+                    </p>
+                `;
+                return;
+            }
+            historyListEl.innerHTML = items.map(item => {
+                const time = new Date(item.timestamp).toLocaleTimeString('es-ES', {
+                    hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+                return `
+                    <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+                        <div class="flex flex-col min-w-0">
+                            <span class="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">${item.expression}</span>
+                            <span class="text-base font-mono font-bold text-slate-900 dark:text-white truncate">${formatNumber(item.result)}</span>
+                        </div>
+                        <span class="text-[11px] font-mono text-slate-400 shrink-0">${time}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ------------------------------------------------------------------
+        // 6. Sincronización P2P en Tiempo Real con PeerJS (WebRTC)
+        // ------------------------------------------------------------------
+        function getRoomPeerId(roomCode) {
+            return `synccalc-sala-${roomCode.toLowerCase()}`;
+        }
+
+        function cleanupPeer() {
+            if (hostConnection) {
+                try { hostConnection.close(); } catch (e) {}
+                hostConnection = null;
+            }
+            clientConnections.forEach(conn => {
+                try { conn.close(); } catch (e) {}
+            });
+            clientConnections = [];
+            if (peer) {
+                try { peer.destroy(); } catch (e) {}
+                peer = null;
+            }
+            isHost = false;
+        }
+
+        function sendPacketToAll(packet) {
+            if (isHost) {
+                // Reenviar a todos los clientes conectados
+                clientConnections.forEach(conn => {
+                    if (conn.open) conn.send(packet);
+                });
+            } else if (hostConnection && hostConnection.open) {
+                // Enviar al host (quien a su vez lo retransmite a otros clientes si existen)
+                hostConnection.send(packet);
+            }
+        }
+
+        function handleIncomingPacket(packet, sourceConn) {
+            if (!packet || !packet.type) return;
+
+            if (packet.type === 'STATE_UPDATE') {
+                renderRemoteScreen(packet.payload);
+                // Si soy el host, retransmitir a los demás clientes conectados
+                if (isHost) {
+                    clientConnections.forEach(conn => {
+                        if (conn !== sourceConn && conn.open) conn.send(packet);
+                    });
+                }
+            } else if (packet.type === 'HISTORY_ADD') {
+                localHistory.unshift(packet.item);
+                if (localHistory.length > 25) localHistory.pop();
+                renderHistory(localHistory);
+                if (isHost) {
+                    clientConnections.forEach(conn => {
+                        if (conn !== sourceConn && conn.open) conn.send(packet);
+                    });
+                }
+            } else if (packet.type === 'HISTORY_CLEAR') {
+                localHistory = [];
+                renderHistory(localHistory);
+                if (isHost) {
+                    clientConnections.forEach(conn => {
+                        if (conn !== sourceConn && conn.open) conn.send(packet);
+                    });
+                }
+            } else if (packet.type === 'SYNC_INIT') {
+                // El host envía el estado y el historial actual cuando un cliente se conecta
+                if (packet.state) renderRemoteScreen(packet.state);
+                if (Array.isArray(packet.history)) {
+                    localHistory = packet.history;
+                    renderHistory(localHistory);
+                }
+            }
+        }
+
+        function broadcastState(expression, value, saveToHistory) {
+            const payload = {
+                expression,
+                value,
+                updatedAt: Date.now(),
+                sender: deviceId
+            };
+
+            // Actualizar pantalla remota local inmediatamente
+            renderRemoteScreen(payload);
+
+            // Enviar por WebRTC P2P
+            sendPacketToAll({ type: 'STATE_UPDATE', payload });
+
+            if (saveToHistory) {
+                const item = { expression, result: value, timestamp: payload.updatedAt };
+                localHistory.unshift(item);
+                if (localHistory.length > 25) localHistory.pop();
+                renderHistory(localHistory);
+                sendPacketToAll({ type: 'HISTORY_ADD', item });
+            }
+        }
+
+        clearHistoryBtn.addEventListener('click', () => {
+            localHistory = [];
+            renderHistory([]);
+            sendPacketToAll({ type: 'HISTORY_CLEAR' });
+            showToast('Historial de la sala limpiado', 'info');
+        });
+
+        function connectAsClient(targetHostId) {
+            setConnectionStatus('connecting', `Conectando a sala ${currentRoom}...`);
+            const clientPeer = new Peer();
+            peer = clientPeer;
+            isHost = false;
+
+            clientPeer.on('open', () => {
+                const conn = clientPeer.connect(targetHostId, { reliable: true });
+                hostConnection = conn;
+
+                conn.on('open', () => {
+                    setConnectionStatus('connected', `Conectado (Cliente) • Sala ${currentRoom}`);
+                    showToast(`Conectado en vivo a la sala ${currentRoom}`, 'success');
+                });
+
+                conn.on('data', (data) => handleIncomingPacket(data, conn));
+
+                conn.on('close', () => {
+                    setConnectionStatus('disconnected', 'Host desconectado');
+                    showToast('Se perdió la conexión con el host', 'error');
+                });
+
+                conn.on('error', (err) => {
+                    console.error('Error en conexión con host:', err);
+                    setConnectionStatus('error', 'Error de conexión P2P');
+                });
+            });
+
+            clientPeer.on('error', (err) => {
+                console.error('Error PeerJS (Cliente):', err);
+                if (err.type === 'peer-unavailable') {
+                    setConnectionStatus('error', `Sala ${currentRoom} no encontrada`);
+                    showToast(`No hay ningún Receptor/Ambos activo en la sala ${currentRoom}`, 'error');
+                } else {
+                    setConnectionStatus('error', 'Error de conexión P2P');
+                }
+            });
+        }
+
+        function startAsHost(hostId) {
+            setConnectionStatus('connecting', `Creando sala ${currentRoom}...`);
+            const hostPeer = new Peer(hostId);
+            peer = hostPeer;
+            isHost = true;
+
+            hostPeer.on('open', () => {
+                setConnectionStatus('connected', `Host activo • Sala ${currentRoom}`);
+                remoteLastUpdate.textContent = 'Esperando que otro dispositivo se conecte...';
+                showToast(`Sala ${currentRoom} lista (Host P2P)`, 'success');
+            });
+
+            hostPeer.on('connection', (conn) => {
+                clientConnections.push(conn);
+                setConnectionStatus('connected', `Conectado (${clientConnections.length} disp.) • Sala ${currentRoom}`);
+                showToast('¡Un dispositivo se ha conectado!', 'success');
+
+                conn.on('open', () => {
+                    // Enviar estado e historial actual al nuevo dispositivo
+                    conn.send({
+                        type: 'SYNC_INIT',
+                        state: {
+                            expression: remoteExpressionEl.textContent === '—' ? '' : remoteExpressionEl.textContent,
+                            value: calcState.current,
+                            updatedAt: Date.now()
+                        },
+                        history: localHistory
+                    });
+                });
+
+                conn.on('data', (data) => handleIncomingPacket(data, conn));
+
+                conn.on('close', () => {
+                    clientConnections = clientConnections.filter(c => c !== conn);
+                    if (clientConnections.length === 0) {
+                        setConnectionStatus('connected', `Host activo • Sala ${currentRoom}`);
+                    } else {
+                        setConnectionStatus('connected', `Conectado (${clientConnections.length} disp.) • Sala ${currentRoom}`);
+                    }
+                });
+            });
+
+            hostPeer.on('error', (err) => {
+                console.warn('Evento PeerJS (Host):', err.type);
+                // Si el ID de la sala ya está ocupado:
+                if (err.type === 'unavailable-id') {
+                    cleanupPeer();
+                    if (currentMode === 'both') {
+                        // En modo "Ambos", unirse automáticamente como cliente
+                        connectAsClient(hostId);
+                    } else {
+                        setConnectionStatus('error', `La sala ${currentRoom} ya tiene un Receptor`);
+                        showToast(`La sala ${currentRoom} ya está activa en otro dispositivo`, 'error');
+                    }
+                } else {
+                    setConnectionStatus('error', 'Error de conexión P2P');
+                }
+            });
+        }
+
+        function joinRoom(roomCode) {
+            cleanupPeer();
+            currentRoom = roomCode;
+            remoteRoomBadge.textContent = `SALA: ${currentRoom}`;
+            const hostId = getRoomPeerId(currentRoom);
+
+            if (currentMode === 'sender') {
+                connectAsClient(hostId);
+            } else {
+                // Receptor o Ambos: intenta crear el Host (en Ambos si ya existe, se une como cliente)
+                startAsHost(hostId);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 7. Arranque Inicial
+        // ------------------------------------------------------------------
+        function initApp() {
+            lucide.createIcons();
+            updateModeUI('both');
+            joinRoom(currentRoom);
+        }
+
+        window.addEventListener('load', initApp);
+    </script>
+</body>
+</html>
