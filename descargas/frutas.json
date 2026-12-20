@@ -1,8 +1,4 @@
 {
-  "Yuca ": {
-    "precio": 1200,
-    "tipo": "kilo"
-  },
   "Mandarinas": {
     "precio": 100,
     "tipo": "unidad"
@@ -11,17 +7,9 @@
     "precio": 250,
     "tipo": "unidad"
   },
-  "Piña 🍍": {
-    "precio": 1500,
-    "tipo": "unidad"
-  },
   "Tapa Dulce ": {
     "precio": 1800,
     "tipo": "unidad"
-  },
-  "Zanahoria 🥕": {
-    "precio": 1000,
-    "tipo": "kilo"
   },
   "Miel 🐝 Grande": {
     "precio": 7000,
@@ -80,7 +68,7 @@
     "tipo": "unidad"
   },
   "Remolacha 🫜": {
-    "precio": 600,
+    "precio": 700,
     "tipo": "unidad"
   },
   "Repollo 🥦": {
@@ -111,12 +99,8 @@
     "precio": 500,
     "tipo": "unidad"
   },
-  "Chile 🌶️": {
-    "precio": 500,
-    "tipo": "unidad"
-  },
   "Mango 🥭": {
-    "precio": 1300,
+    "precio": 1700,
     "tipo": "kilo"
   },
   "Granadilla ": {
@@ -183,10 +167,6 @@
     "precio": 3000,
     "tipo": "unidad"
   },
-  "Otros": {
-    "precio": 1,
-    "tipo": "unidad"
-  },
   "Salsas ": {
     "precio": 1800,
     "tipo": "unidad"
@@ -196,7 +176,7 @@
     "tipo": "unidad"
   },
   "Tomate 🍅": {
-    "precio": 1600,
+    "precio": 1500,
     "tipo": "kilo"
   },
   "Sandia 🍉": {
@@ -207,12 +187,8 @@
     "precio": 5000,
     "tipo": "unidad"
   },
-  "Papa 🥔": {
-    "precio": 1300,
-    "tipo": "kilo"
-  },
   "Cebolla 🧅": {
-    "precio": 1700,
+    "precio": 2300,
     "tipo": "kilo"
   },
   "Papaya ": {
@@ -227,12 +203,8 @@
     "precio": 1000,
     "tipo": "kilo"
   },
-  "MANGOSTIN": {
-    "precio": 3000,
-    "tipo": "kilo"
-  },
   "Mamon": {
-    "precio": 1000,
+    "precio": 800,
     "tipo": "kilo"
   },
   "Limon": {
@@ -248,16 +220,12 @@
     "tipo": "unidad"
   },
   "Naranja 🍊": {
-    "precio": 180,
+    "precio": 100,
     "tipo": "unidad"
   },
   "Ayote Sason": {
     "precio": 2500,
     "tipo": "unidad"
-  },
-  "Yuca": {
-    "precio": 1300,
-    "tipo": "kilo"
   },
   "Chayote ": {
     "precio": 350,
@@ -283,8 +251,48 @@
     "precio": 2000,
     "tipo": "unidad"
   },
-  "MANGOSTIN ": {
+  "Mandarina Dulce🍊": {
+    "precio": 200,
+    "tipo": "unidad"
+  },
+  "Mangostan": {
+    "precio": 250,
+    "tipo": "unidad"
+  },
+  "Jocote ": {
     "precio": 2000,
+    "tipo": "kilo"
+  },
+  "Mamon x3kg": {
+    "precio": 2000,
+    "tipo": "kilo"
+  },
+  "Chayote": {
+    "precio": 400,
+    "tipo": "unidad"
+  },
+  "Mangostin ": {
+    "precio": 2000,
+    "tipo": "kilo"
+  },
+  "Piña 🍍": {
+    "precio": 1000,
+    "tipo": "unidad"
+  },
+  "Zanahoria 🥕": {
+    "precio": 1300,
+    "tipo": "kilo"
+  },
+  "Chile 🌶️": {
+    "precio": 400,
+    "tipo": "unidad"
+  },
+  "Yuca ": {
+    "precio": 1300,
+    "tipo": "kilo"
+  },
+  "Papa 🥔": {
+    "precio": 1400,
     "tipo": "kilo"
   }
 }
