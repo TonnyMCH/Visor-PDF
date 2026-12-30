@@ -268,9 +268,9 @@
         let currentImageItem = null; // { id, dataUrl, width, height, timestamp }
         let historyItems = [];
         const MAX_HISTORY = 12;
-        const MAX_DIMENSION = 1600; // Optimiza imágenes muy grandes para envío rápido P2P
-
-        // ------------------------------------------------------------------
+        const MAX_DIMENSION = 1280; // Optimiza imágenes grandes para envío rápido P2P
+        const CHUNK_SIZE = 16000;   // Tamaño seguro por fragmento para WebRTC DataChannel
+        const incomingTransfers = {}; // Reensamblaje de imágenes fragmentadas
         // 2. Referencias al DOM
         // ------------------------------------------------------------------
         const statusDot = document.getElementById('status-dot');
@@ -385,7 +385,7 @@
                     octx.drawImage(img, 0, 0, w, h);
 
                     // JPEG ligero para transferencias P2P rápidas
-                    const dataUrl = offscreen.toDataURL('image/jpeg', 0.85);
+                    const dataUrl = offscreen.toDataURL('image/jpeg', 0.78);
                     const item = {
                         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                         dataUrl,
@@ -395,7 +395,7 @@
                     };
 
                     displayImage(item, true);
-                    sendPacketToAll({ type: 'IMAGE_NEW', item });
+                    sendImageInChunks(item);
                     showToast('Imagen enviada a la sala', 'success');
                 };
                 img.src = e.target.result;
@@ -561,79 +561,81 @@
             currentImg.classList.add('hidden');
             previewActions.classList.add('hidden');
             emptyPreview.classList.remove('hidden');
-            renderHistory();
-            sendPacketToAll({ type: 'CLEAR_HISTORY' });
-            showToast('Historial de la sala limpiado', 'info');
-        });
-
-        // Modal para ampliar imagen
-        currentImg.addEventListener('click', () => {
-            if (!currentImageItem) return;
-            modalImg.src = currentImageItem.dataUrl;
-            imageModal.classList.remove('hidden');
-        });
-        closeModalBtn.addEventListener('click', () => imageModal.classList.add('hidden'));
-        imageModal.addEventListener('click', (e) => {
-            if (e.target === imageModal) imageModal.classList.add('hidden');
-        });
-
-        // ------------------------------------------------------------------
-        // 5. Sincronización P2P con PeerJS + Fallback Local
-        // ------------------------------------------------------------------
-        function getRoomPeerId(roomCode) {
-            return `syncclip-sala-${roomCode.toLowerCase()}`;
-        }
-
-        function cleanupPeer() {
-            if (hostConnection) {
-                try { hostConnection.close(); } catch (e) {}
-                hostConnection = null;
-            }
-            clientConnections.forEach(c => {
-                try { c.close(); } catch (e) {}
-            });
-            clientConnections = [];
-            if (peer) {
-                try { peer.destroy(); } catch (e) {}
-                peer = null;
-            }
-            if (localChannel) {
-                try { localChannel.close(); } catch (e) {}
-                localChannel = null;
-            }
-            isHost = false;
-            usingLocalFallback = false;
-        }
-
-        function enableLocalFallback(reason = 'Modo local (vista previa)') {
-            cleanupPeer();
-            usingLocalFallback = true;
-            if (typeof BroadcastChannel !== 'undefined') {
-                localChannel = new BroadcastChannel(getRoomPeerId(currentRoom));
-                localChannel.onmessage = (event) => handleIncomingPacket(event.data, null);
-                setConnectionStatus('connected', `${reason} • ${currentRoom}`);
-                showToast('WebSocket bloqueado en vista previa: usando modo local', 'info');
-            } else {
-                setConnectionStatus('disconnected', `Sin red • ${currentRoom}`);
-            }
-        }
-
-        function sendPacketToAll(packet) {
+        function sendPacketToAll(packet, excludeConn = null) {
             if (usingLocalFallback) {
                 if (localChannel) localChannel.postMessage(packet);
                 return;
             }
             if (isHost) {
                 clientConnections.forEach(conn => {
-                    if (conn.open) conn.send(packet);
+                    if (conn !== excludeConn && conn.open) conn.send(packet);
                 });
             } else if (hostConnection && hostConnection.open) {
                 hostConnection.send(packet);
             }
         }
 
+        function sendImageInChunks(item, excludeConn = null) {
+            const data = item.dataUrl;
+            const totalChunks = Math.ceil(data.length / CHUNK_SIZE);
+            const meta = {
+                id: item.id,
+                width: item.width,
+                height: item.height,
+                timestamp: item.timestamp,
+                totalChunks
+            };
+
+            sendPacketToAll({ type: 'IMAGE_START', meta }, excludeConn);
+            for (let i = 0; i < totalChunks; i++) {
+                const chunk = data.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+                sendPacketToAll({ type: 'IMAGE_CHUNK', id: item.id, index: i, chunk }, excludeConn);
+            }
+            sendPacketToAll({ type: 'IMAGE_END', id: item.id }, excludeConn);
+        }
+
         function handleIncomingPacket(packet, sourceConn) {
             if (!packet || !packet.type) return;
+
+            if (packet.type === 'IMAGE_START' && packet.meta) {
+                incomingTransfers[packet.meta.id] = {
+                    meta: packet.meta,
+                    chunks: new Array(packet.meta.totalChunks),
+                    received: 0
+                };
+                if (isHost) sendPacketToAll(packet, sourceConn);
+                return;
+            }
+
+            if (packet.type === 'IMAGE_CHUNK' && packet.id) {
+                const transfer = incomingTransfers[packet.id];
+                if (transfer) {
+                    if (transfer.chunks[packet.index] === undefined) {
+                        transfer.chunks[packet.index] = packet.chunk;
+                        transfer.received++;
+                    }
+                }
+                if (isHost) sendPacketToAll(packet, sourceConn);
+                return;
+            }
+
+            if (packet.type === 'IMAGE_END' && packet.id) {
+                const transfer = incomingTransfers[packet.id];
+                if (transfer && transfer.chunks.every(c => c !== undefined)) {
+                    const item = {
+                        id: transfer.meta.id,
+                        dataUrl: transfer.chunks.join(''),
+                        width: transfer.meta.width,
+                        height: transfer.meta.height,
+                        timestamp: transfer.meta.timestamp
+                    };
+                    delete incomingTransfers[packet.id];
+                    displayImage(item, true);
+                    showToast('Nueva imagen recibida', 'success');
+                }
+                if (isHost) sendPacketToAll(packet, sourceConn);
+                return;
+            }
 
             if (packet.type === 'IMAGE_NEW' && packet.item) {
                 displayImage(packet.item, true);
@@ -654,9 +656,7 @@
             }
 
             if (isHost && packet.type !== 'SYNC_INIT') {
-                clientConnections.forEach(conn => {
-                    if (conn !== sourceConn && conn.open) conn.send(packet);
-                });
+                sendPacketToAll(packet, sourceConn);
             }
         }
 
@@ -673,7 +673,7 @@
             isHost = false;
 
             clientPeer.on('open', () => {
-                const conn = clientPeer.connect(targetHostId, { reliable: true });
+                const conn = clientPeer.connect(targetHostId, { reliable: true, serialization: 'json' });
                 hostConnection = conn;
 
                 conn.on('open', () => {
@@ -724,17 +724,8 @@
                 showToast('¡Un dispositivo se conectó!', 'success');
 
                 conn.on('open', () => {
-                    conn.send({ type: 'SYNC_INIT', history: historyItems });
-                });
-
-                conn.on('data', (data) => handleIncomingPacket(data, conn));
-
-                conn.on('close', () => {
-                    clientConnections = clientConnections.filter(c => c !== conn);
-                    if (clientConnections.length === 0) {
-                        setConnectionStatus('connected', `Host activo • Sala ${currentRoom}`);
-                    } else {
-                        setConnectionStatus('connected', `Conectado (${clientConnections.length} disp.) • Sala ${currentRoom}`);
+                    if (currentImageItem) {
+                        sendImageInChunks(currentImageItem);
                     }
                 });
             });
